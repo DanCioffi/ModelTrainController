@@ -6,10 +6,9 @@ A Hubitat app, written in Groovy, that turns model trains on and off on a schedu
 
 Written 2026-12-14, and not yet compiled or run on a hub. Update this line once it has been.
 
-- `TrainOperations.groovy` - the parent app: master virtual switch, track list, longest-run limit,
-  debug logging, and a check of every track once a minute.
-- `TrainOperationsTrack.groovy` - the child app, one per track: devices, start status, run and delay
-  times, schedule, and the track's own virtual switch.
+`TrainOperations.groovy` is the whole app: one page, a master virtual switch, and up to 12 tracks. It
+starts with track 1 and offers the next only when the last is complete. It was first a parent with a
+child app per track; the owner asked for a single app the same day, so do not split it again.
 
 ## What it does
 
@@ -17,18 +16,26 @@ Model trains are plugged into switches, relays or motor controls that Hubitat co
 whole job is to decide when those go on and when they go off, and to be trustworthy about the off.
 
 - **Master switch.** On, the tracks may run; off, every track shuts down and stays down.
+- **Devices** are picked once for the whole app, then given out: each track is offered only those no
+  other track has. A device never belongs to two tracks.
+- **Level**: any device with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
+  100% setting and is turned on with `setLevel()`, never `on()`. Others get plain on and off.
 - **Start status**: On, Delay (with its minutes), Off, or Not Set (same as Off). It applies when the
   master is turned on or, for a track with a schedule, when the schedule's window begins.
-- **Run time** in minutes; 0 is continuous, up to the parent's longest-run limit (12 hours unless
+- **Run time** in minutes; 0 is continuous, up to the app's longest-run limit (12 hours unless
   changed).
 - **Delay time** in minutes off between runs; 0 means run once. Not the same as the start delay.
 - **Schedule**: a window between two of set time, sunset and sunrise, on chosen days.
-- **Track virtual switch**: shows whether the track is on, and is the manual override. Devices found
-  on while their track is off are turned off again within a minute.
+- **Track virtual switch**: shows whether the track is on, and is the manual override, from a
+  dashboard too. A track with a dimmer has a virtual dimmer instead, and its level sets all the
+  track's dimmers. Show its state with `sendEvent`, never `setLevel()`, which would start the train.
+  Devices found on while their track is off are turned off again within a minute.
 
-The child is a four-phase machine (off, delay, running, resting). Change the phase before touching a
+Each track is a four-phase machine (off, delay, running, resting). Change the phase before touching a
 switch: the virtual switch's handler tells the app's own commands from the owner's by comparing the
-two. The child uses `atomicState` only; do not add `state` beside it.
+two. The app uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved
+values are all named `t3_...`; go through `setting()`, `saved()` and `save()`. Timers are shared
+handlers told apart by `data.track`, so they need `overwrite: false` and must tolerate firing late.
 
 ## The platform, and what it forbids
 
@@ -57,10 +64,6 @@ pages, and lifecycle methods the hub calls:
 - `initialize()` - the one place that sets up subscriptions and schedules.
 - `uninstalled()` - leave the trains off, not mid-run.
 
-If the app grows past one schedule, prefer a parent app holding the device list and global settings
-with one child app per schedule, over a single app with numbered inputs. Children are added through
-`app(name:, appName:, namespace:, title:, multiple: true)` and declare `parent: "<namespace>:<parent name>"`.
-
 ## Scheduling
 
 - `schedule(cronExpression, "handlerName")` for recurring times. Hubitat's cron is Quartz-style, so
@@ -81,14 +84,11 @@ one tells you what the trains will do.
 
 ## Devices
 
-Select trains with a capability input rather than a hard-coded device:
+Select devices with a `capability.switch` input rather than hard-coding them. That input cannot
+exclude a device, which is why the tracks choose from an `enum` built out of the app's one list.
 
-```groovy
-input "trains", "capability.switch", title: "Trains", multiple: true, required: true
-```
-
-Act on the whole list (`trains.on()`, `trains.off()`) and treat a missing or removed device as a
-normal condition, not an error - people unplug things.
+Command each device on its own, so one that fails does not stop the rest, and treat a missing or
+removed device as a normal condition, not an error - people unplug things.
 
 ## Logging
 
