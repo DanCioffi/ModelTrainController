@@ -105,15 +105,7 @@ def mainPage() {
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
 
-    section("<b>Dashboard</b>") {
-      if (tilesReady) {
-        paragraph "For a switch with a countdown, add a tile to a dashboard: pick the track's virtual device, the template " +
-                  "<b>Attribute</b>, and the attribute <b>tile</b>. It works on a local dashboard, not a cloud one."
-      } else {
-        paragraph "<b>The countdown tile needs OAuth.</b> On the hub open Apps Code, then Model Train Controller, choose " +
-                  "OAuth, then Enable OAuth in App, and Update. Then open this page again and click Done."
-      }
-    }
+    dashboardSection(tilesReady)
     section("<b>Safety</b>") {
       input(name: "maxHours", type: "number",
             title: "Longest any track may stay on without a break (hours, 1 to 168)",
@@ -124,6 +116,30 @@ def mainPage() {
       input(name: "logEnable", type: "bool", title: "Debug logging (turns itself off after 30 minutes)",
             defaultValue: false)
     }
+  }
+}
+
+private void dashboardSection(boolean tilesReady) {
+  section("<b>Dashboards</b>") {
+    if (!tilesReady) {
+      paragraph "<b>The countdown tiles need OAuth.</b> On the hub open Apps Code, then Model Train Controller, " +
+                "choose OAuth, then Enable OAuth in App, and Update. Then open this page again and click Done."
+    }
+    Map found = dashboardsOnHub()
+    if (found == null) {
+      paragraph "The hub's dashboards could not be read, so none can be chosen just now. Logs has the reason."
+    } else {
+      input(name: "dashboards", type: "enum", title: "Dashboards to run the trains from",
+            description: "The master switch and the tracks' virtual devices are added to each, with their tiles",
+            options: found + [(newDashboard()): "+ Add a new dashboard"], multiple: true, required: false,
+            submitOnChange: true)
+      if (chosenDashboards().contains(newDashboard())) {
+        input(name: "newDashboardName", type: "text", title: "Name of the new dashboard", required: true)
+      }
+      paragraph "Dashboards are updated when you click Done. Other tiles already on them are not changed or removed. " +
+                "These are the original Hubitat Dashboards, not Easy Dashboards."
+    }
+    (atomicState.dashboardResults ?: []).each { paragraph it }
   }
 }
 
@@ -383,6 +399,14 @@ def initialize() {
     schedule("20 ${calendar.get(Calendar.MINUTE)} ${calendar.get(Calendar.HOUR_OF_DAY)} * * ?".toString(), "masterEndAgain")
   }
   if (settings.logEnable) runIn(1800, "logsOff")
+
+  // Left until the save is over: it talks to the hub's own pages, and must not hold up or fail the trains.
+  if (chosenDashboards()) {
+    atomicState.dashboardResults = ["Updating the dashboards. Open this page again in a minute to see how it went."]
+    runIn(3, "updateDashboards")
+  } else {
+    atomicState.dashboardResults = []
+  }
 }
 
 def uninstalled() {
@@ -757,6 +781,7 @@ private void rest(int n, String reason) {
 private void stopTrack(int n, String reason) {
   boolean wasOff = phase(n) == "off"
   setPhase(n, "off")
+  save(n, "offReason", reason.toString())
   turnOff(n)
   showTrack(n)
   if (wasOff) debug "${trackName(n)}: off (${reason})"
@@ -1040,6 +1065,359 @@ private String tileHtml() {
 </script>
 </body>
 </html>'''
+}
+
+// --- Putting the tracks on dashboards ------------------------------------------------------------------------
+
+// Hubitat has no supported way for an app to change a dashboard. This asks the hub for the same pages its own dashboard
+// editor uses, as worked out by two open projects, kingpanther13/Hubitat-local-MCP-server and
+// imdrewsf/Dashboard-Layout-Studio (2026-12-14). A hub update could change them, so every step checks what it reads, only
+// ever adds, and gives up rather than guess. Nothing about running the trains depends on it.
+
+def updateDashboards() {
+  // Two Dones close together must not both create the new dashboard.
+  if (now() - ((atomicState.dashboardsBusy ?: 0) as Long) < 120000) {
+    runIn(30, "updateDashboards")
+    return
+  }
+  atomicState.dashboardsBusy = now()
+  List results = []
+  try {
+    List ids = chosenDashboards()
+    if (ids.contains(newDashboard())) {
+      ids = ids - newDashboard()
+      String name = settings.newDashboardName?.trim()
+      try {
+        String id = createDashboard(name)
+        if (!ids.contains(id)) ids = ids + id
+        // Ticked in place of "Add a new dashboard", so that the next Done does not make another.
+        app.updateSetting("dashboards", [value: ids, type: "enum"])
+        app.removeSetting("newDashboardName")
+      } catch (Exception e) {
+        log.error "Could not create the dashboard ${name}: ${e.message}"
+        results << "Could not create ${name}: ${e.message}".toString()
+      }
+    }
+    // Forget what was put on a dashboard that is no longer ticked, so ticking it again puts it all back.
+    Map added = (atomicState.dashboardTiles ?: [:]).findAll { id, tiles -> ids.contains(id.toString()) }
+    ids.each { id ->
+      try {
+        added[id] = addToDashboard(id, (added[id] ?: []) as List, results)
+      } catch (Exception e) {
+        log.error "Could not update dashboard ${id}: ${e.message}"
+        results << "Could not update dashboard ${id}: ${e.message}".toString()
+      }
+    }
+    atomicState.dashboardTiles = added
+  } finally {
+    atomicState.dashboardResults = results
+    atomicState.dashboardsBusy = 0
+  }
+}
+
+private String newDashboard() {
+  return "new"
+}
+
+private List chosenDashboards() {
+  return [settings.dashboards ?: []].flatten().collect { it.toString() }
+}
+
+// The tiles wanted, each with the virtual device it is for. Every track has its countdown tile, and one with a level has
+// a dimmer tile as well to set it by.
+private List wantedTiles() {
+  List wanted = []
+  if (masterSwitch()) wanted << [device: masterSwitch().id.toString(), template: "switches"]
+  trackList().findAll { trackSwitch(it) }.each { n ->
+    String id = trackSwitch(n).id.toString()
+    wanted << [device: id, template: "attribute", templateExtra: "tile"]
+    if (controlType(n) != "Switch") wanted << [device: id, template: "dimmer"]
+  }
+  return wanted
+}
+
+private String tileName(Map tile) {
+  return tile.device + ":" + tile.template + ":" + (tile.templateExtra ?: "")
+}
+
+// Adds what is missing and returns the names of all the tiles ever added there. One the owner has since deleted is on
+// that list, and so is not put back.
+private List addToDashboard(String id, List addedBefore, List results) {
+  Map dashboard = readDashboard(id)
+  Map layout = readLayout(id, dashboard.token as String)
+  List tiles = layout.tiles as List
+  List wanted = wantedTiles()
+
+  // A dashboard showing devices it says it was not given has been misread. Writing the list back would take them away.
+  List selected = dashboard.devices as List
+  if (!selected && tiles.any { it.device?.toString()?.isInteger() }) {
+    throw new IllegalStateException("its device list could not be read, so it was left alone")
+  }
+
+  List missing = wanted.collect { it.device }.unique().findAll { !selected.contains(it) }
+  if (missing) {
+    List all = selected + missing
+    postForm(id, ["settings[devicesPicked]": all.join(","), "devicesPicked.type": "capability.*",
+                  "devicesPicked.multiple": "true"])
+    List after = readDashboard(id).devices as List
+    List lost = all.findAll { !after.contains(it) }
+    if (lost) throw new IllegalStateException("the hub did not keep devices ${lost.join(', ')} on it, check its settings")
+  }
+
+  List present = tiles.collect { tileName([device: it.device?.toString(), template: it.template,
+                                           templateExtra: it.template == "attribute" ? it.templateExtra : ""]) }
+  List fresh = wanted.findAll { !present.contains(tileName(it)) && !addedBefore.contains(tileName(it)) }
+  Map changed = fresh ? withTiles(layout, fresh) : layout
+  changed = withWrappedNames(changed, virtualDeviceNames())
+  if (fresh || changed.customCSS != layout.customCSS) {
+    backUpLayout(id, layout)
+    saveLayout(id, dashboard.token as String, changed)
+  }
+  log.info "Dashboard ${dashboard.name}: added ${missing.size()} devices and ${fresh.size()} tiles"
+  results << (fresh || missing ? "${dashboard.name}: added ${fresh.size()} tiles." :
+                                 "${dashboard.name}: already up to date.").toString()
+  return (addedBefore + wanted.collect { tileName(it) }).unique()
+}
+
+// A copy of the layout with the tiles in rows below everything already there.
+private Map withTiles(Map layout, List fresh) {
+  List tiles = (layout.tiles as List).collect { it }
+  int columns = wholeNumber(layout.cols, 4)
+  int gap = wholeNumber(layout.gridGap, 5)
+  int wide = cellsFor(layout.colWidth, gap)
+  int high = cellsFor(layout.rowHeight, gap)
+  if (wide > columns) wide = columns
+  int perRow = columns.intdiv(wide)
+
+  int nextId = 0
+  int firstRow = 1
+  tiles.each { tile ->
+    nextId = Math.max(nextId, wholeNumber(tile.id, 0) + 1)
+    firstRow = Math.max(firstRow, wholeNumber(tile.row, 1) + wholeNumber(tile.rowSpan, 1))
+  }
+  fresh.eachWithIndex { tile, i ->
+    tiles << (tile + [id: nextId + i, row: firstRow + i.intdiv(perRow) * high, col: 1 + (i % perRow) * wide,
+                      rowSpan: high, colSpan: wide])
+  }
+  int lastRow = firstRow + (fresh.size() - 1).intdiv(perRow) * high + high - 1
+  return layout + [tiles: tiles, cols: columns, rows: Math.max(wholeNumber(layout.rows, 1), lastRow)]
+}
+
+// The master and track virtual devices as id: name.
+private Map virtualDeviceNames() {
+  Map names = [:]
+  ([masterSwitch()] + trackList().collect { trackSwitch(it) }).findAll { it }.each { names[it.id.toString()] = it.displayName }
+  return names
+}
+
+// A tile cuts its device's name off at one line, and "Virtual Switch - Christmas - Christmas Train" is longer than that.
+// The dashboard's own CSS can wrap it (2026-12-14). Simply allowing the title to wrap did not work, so this is the way
+// dashboard owners do it: the title is hidden and its name drawn again, over the bottom of the tile, by a rule that can
+// wrap. The name is therefore in the CSS, and a renamed device needs Done pressed here. Taps go through it to the tile.
+// Ours is one marked block, for these devices' tiles and no others, and is written afresh each time. The rest of the
+// owner's CSS is kept as it is.
+private Map withWrappedNames(Map layout, Map names) {
+  String opening = "/* Model Train Controller: wrap long names */"
+  String closing = "/* Model Train Controller: end */"
+  String css = layout.customCSS ?: ""
+  int from = css.indexOf(opening)
+  int to = css.indexOf(closing)
+  if (from >= 0 && to > from) css = css.substring(0, from) + css.substring(to + closing.length())
+
+  List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
+    String title = "#tile-" + tile.id + " .tile-title"
+    title + " { visibility: hidden !important; overflow: visible !important; }\n" +
+      title + "::after { content: " + cssText(names[tile.device.toString()] as String) + " !important; " +
+      "visibility: visible !important; position: absolute !important; left: 0 !important; right: 0 !important; " +
+      "bottom: 0 !important; padding: 0 4px 2px !important; text-align: center !important; " +
+      "white-space: normal !important; overflow-wrap: anywhere !important; line-height: 1.2 !important; " +
+      "pointer-events: none !important; }"
+  }
+  css = css.trim()
+  if (rules) css = (css ? css + "\n\n" : "") + opening + "\n" + rules.join("\n") + "\n" + closing
+  return css == (layout.customCSS ?: "").trim() ? layout : layout + [customCSS: css]
+}
+
+// A name as a quoted CSS string. The characters that could end the string, or the style sheet, go in as their codes.
+private String cssText(String text) {
+  return "\"" + text.replace("\\", "\\5c ").replace("\"", "\\22 ").replace("<", "\\3c ").replaceAll("\\s+", " ") + "\""
+}
+
+// How many cells make a tile big enough for the switch and the countdown. A cell with no set size is a whole tile.
+private int cellsFor(size, int gap) {
+  int pixels = wholeNumber(size, 0)
+  if (pixels <= 0 || pixels >= 130) return 1
+  return (150 + gap + pixels + gap - 1).intdiv(pixels + gap)
+}
+
+private int wholeNumber(value, int otherwise) {
+  String text = value?.toString()
+  return text?.isInteger() ? text as Integer : otherwise
+}
+
+// Every original Hubitat Dashboard on the hub as id: name, or null if they could not be read.
+private Map dashboardsOnHub() {
+  try {
+    Map parent = dashboardParent()
+    Map found = [:]
+    (parent?.children ?: []).each { child ->
+      if (appType(child) == "Dashboard") {
+        found[(child.data?.id ?: child.id).toString()] = (child.data?.name ?: "Dashboard").toString()
+      }
+    }
+    return found
+  } catch (Exception e) {
+    log.warn "Could not read the hub's dashboards: ${e.message}"
+    return null
+  }
+}
+
+// The built-in app the dashboards belong to. Its name has a registered trade mark sign in the middle.
+private Map dashboardParent() {
+  Map answer = parseJson(getPage("/hub2/appsList").text as String)
+  if (!(answer?.apps instanceof List)) throw new IllegalStateException("the hub's list of apps was not as expected")
+  return answer.apps.find { appType(it).startsWith("Hubitat") && appType(it).endsWith("Dashboard") }
+}
+
+private String appType(Map node) {
+  return (node.data?.type ?: node.type ?: "").toString()
+}
+
+private String createDashboard(String name) {
+  if (!name) throw new IllegalStateException("it needs a name")
+  Map before = dashboardsOnHub()
+  if (before == null) throw new IllegalStateException("the hub's dashboards could not be read")
+  // Made by an earlier try that failed later on, or simply asked for twice.
+  String same = before.find { id, label -> label == name }?.key
+  if (same) return same
+
+  Map parent = dashboardParent()
+  if (!parent) throw new IllegalStateException("add the built-in app Hubitat Dashboard under Apps first")
+  Map answer = getPage("/installedapp/createchild/hubitat/Dashboard/parent/" + (parent.data?.id ?: parent.id), null, false)
+  List numbers = (answer.location ?: "").toString().findAll(/\d+/)
+  String id = answer.location?.contains("/installedapp/configure/") && numbers ? numbers.last() : null
+  if (!id) {
+    // Some hub versions follow the redirect themselves. The new one is then whichever was not there before.
+    List extra = (dashboardsOnHub() ?: [:]).keySet().findAll { !before.containsKey(it) } as List
+    if (extra.size() != 1) throw new IllegalStateException("the hub did not say which dashboard it made, look in Apps")
+    id = extra[0]
+  }
+  // It exists now, so a name that does not take is no reason to fail: the next Done would only make a second one.
+  try {
+    postForm(id, ["label": name, "label.type": "text", "label.multiple": "false"])
+  } catch (Exception e) {
+    log.warn "The new dashboard ${id} could not be named ${name}, name it under Apps: ${e.message}"
+  }
+  log.info "Created the dashboard ${name}"
+  return id
+}
+
+// A dashboard's name, its access token and the devices it has been given.
+private Map readDashboard(String id) {
+  Map status = parseJson(getPage("/installedapp/statusJson/" + id).text as String)
+  if (status?.installedApp?.name != "Dashboard") throw new IllegalStateException("it is no longer on the hub")
+  if (!(status.appSettings instanceof List)) throw new IllegalStateException("its settings could not be read")
+  String token = status.appState?.find { it.name == "accessToken" }?.value
+  if (!token) throw new IllegalStateException("it has no access token, open it once and try again")
+
+  // The hub leaves the setting out altogether when no device has been chosen.
+  List devices = []
+  Map picked = status.appSettings.find { it.name == "devicesPicked" }
+  if (picked) {
+    if (picked.deviceIdsForDeviceList == null) throw new IllegalStateException("its device list could not be read")
+    devices = picked.deviceIdsForDeviceList.toString().findAll(/\d+/)
+  }
+  return [name: status.installedApp.label ?: "Dashboard " + id, token: token, devices: devices]
+}
+
+private Map readLayout(String id, String token) {
+  Map layout = parseJson(getPage(layoutPath(id), layoutQuery(id, token)).text as String)
+  if (!(layout?.tiles instanceof List)) throw new IllegalStateException("its layout could not be read")
+  return layout
+}
+
+private void saveLayout(String id, String token, Map layout) {
+  Map saved = null
+  httpPost([uri: "http://127.0.0.1:8080", path: layoutPath(id), query: layoutQuery(id, token), textParser: true,
+            timeout: 30, requestContentType: "application/json", body: groovy.json.JsonOutput.toJson(layout)]) { response ->
+    saved = parseJson(pageText(response))
+  }
+  if (!(saved?.tiles instanceof List) || saved.tiles.size() != layout.tiles.size()) {
+    throw new IllegalStateException("the hub did not confirm the new tiles, open it and look")
+  }
+}
+
+// Only the first, which is how the dashboard was before this app touched it. To go back, paste the file into the
+// dashboard's own Settings, Advanced, Layout.
+private void backUpLayout(String id, Map layout) {
+  List done = atomicState.dashboardBackups ?: []
+  if (done.contains(id) || !layout.tiles) return
+  String file = "modelTrainController-dashboard-" + id + ".json"
+  uploadHubFile(file, groovy.json.JsonOutput.toJson(layout).getBytes("UTF-8"))
+  atomicState.dashboardBackups = done + id
+  log.info "Saved a copy of dashboard ${id} as ${file} in File Manager"
+}
+
+private String layoutPath(String id) {
+  return "/apps/api/" + id + "/dashboard/" + id + "/layout"
+}
+
+// The layout wants a token that is new with every load of the dashboard's page, as well as the dashboard's own.
+private Map layoutQuery(String id, String token) {
+  String html = getPage("/apps/api/" + id + "/dashboard/" + id, [access_token: token]).text ?: ""
+  def match = html =~ /javascriptRequestToken\s*=\s*["']([^"']+)["']/
+  if (!match.find()) {
+    throw new IllegalStateException("its page could not be opened. It may have a PIN, or LAN access turned off")
+  }
+  return [access_token: token, requestToken: match.group(1)]
+}
+
+// Sets fields of a dashboard's settings page, and leaves those not mentioned as they are.
+private void postForm(String id, Map fields) {
+  Map form = [formAction: "update", id: id, version: "1", appTypeId: "", appTypeName: "", currentPage: "mainPage",
+              pageBreadcrumbs: "[]", referrer: "", url: "", _cancellable: "false"]
+  httpPost([uri: "http://127.0.0.1:8080", path: "/installedapp/update/json", textParser: true, timeout: 30,
+            requestContentType: "application/x-www-form-urlencoded", body: form + fields]) { response ->
+    if (response.status >= 400) throw new IllegalStateException("the hub refused the change")
+  }
+}
+
+// The hub talking to itself, which needs no login even when its pages do. Returns the text, and the address it was sent
+// on to if it was.
+private Map getPage(String path, Map query = null, boolean follow = true) {
+  Map request = [uri: "http://127.0.0.1:8080", path: path, textParser: true, timeout: 20]
+  if (query) request.query = query
+  if (!follow) request.followRedirects = false
+  Map answer = [:]
+  try {
+    httpGet(request) { response ->
+      answer = [text: pageText(response), location: response.headers?."Location"?.toString()]
+    }
+  } catch (Exception e) {
+    // With following turned off, being sent on is reported as an error. It is the answer that was wanted.
+    String location = null
+    if (!follow) {
+      try {
+        location = e.response?.headers?."Location"?.toString()
+      } catch (Exception ignored) {
+        location = null
+      }
+    }
+    if (!location) throw e
+    answer = [text: "", location: location]
+  }
+  return answer
+}
+
+private String pageText(response) {
+  def data = response.data
+  if (data == null) return ""
+  return data instanceof String ? data : data.text
+}
+
+private Map parseJson(String text) {
+  def parsed = text ? new groovy.json.JsonSlurper().parseText(text) : null
+  return parsed instanceof Map ? parsed : null
 }
 
 // --- Phases and their timing ----------------------------------------------------------------------------------
@@ -1373,9 +1751,21 @@ private trackSwitch(int n) {
   return getChildDevice(trackSwitchId(n))
 }
 
+// Whether the track goes round again, and if not which setting stops it: "track 2 is not cycling through" (2026-12-14)
+// could not be answered from the page.
+private String cycleText(int n) {
+  if (perpetual(n)) return "Runs whenever the master is on"
+  if (runSeconds(n) == 0) return "Does not repeat: its Run time is 0, which is run continuously"
+  if (runIsCapped(n)) return "Does not repeat: its Run time is over the longest a track may stay on"
+  long on = runSeconds(n).intdiv(60)
+  if (restSeconds(n) == 0) return "Does not repeat: its Delay time is 0, so it runs once for " + on + " minutes"
+  return "Repeats: on " + on + " minutes, off " + restSeconds(n).intdiv(60) +
+         (startsItself(n) ? "" : ". Its Start status is " + startStatus(n) + ", so it must first be turned on by hand")
+}
+
 private String statusLine(int n) {
   String until = new Date(phaseEnds(n)).format("EEE h:mm a", location.timeZone)
-  String text = "Off"
+  String text = "Off" + (saved(n, "offReason") ? " (" + saved(n, "offReason") + ")" : "") + ". " + cycleText(n)
   if (!trackComplete(n)) text = "Cannot run, it still needs " + whatIsMissing(n)
   else if (!trackSwitch(n)) text = "<b>No virtual device yet.</b> Click Done to create it. If this stays, look in Logs"
   switch (phase(n)) {
@@ -1383,7 +1773,7 @@ private String statusLine(int n) {
       text = "Delayed, starts " + until
       break
     case "running":
-      text = perpetual(n) ? "<b>On</b>, until the master is turned off" : "<b>On</b>, until " + until + " at the latest"
+      text = perpetual(n) ? "<b>On</b>, until the master is turned off" : "<b>On</b>, until " + until + " at the latest. " + cycleText(n)
       break
     case "resting":
       text = "Off, runs again " + until

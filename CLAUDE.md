@@ -60,6 +60,16 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   countdown, "4:59 to Off". The browser counts the seconds; the hub sends an event only when the track
   changes.
 
+- **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
+  choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
+  `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, and Dimmer as well
+  for a track with a level. A marked block in the dashboard's custom CSS wraps long names on those tiles,
+  by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work.
+
+The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
+way. Keep it to these rules: only ever add, never write a device list or layout that was not first read
+successfully, save a copy in File Manager before the first change, and let no failure reach the trains.
+
 Each track is a four-phase machine (off, delay, running, resting). Change the phase before commanding
 a device: `deviceHandler` tells the app's own commands from the owner's by comparing the two. The app
 uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved values are all
