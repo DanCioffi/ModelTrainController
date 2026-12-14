@@ -8,7 +8,7 @@
  * driver of our own because the hub's Virtual Switch has no attribute to hold it.
  */
 metadata {
-  definition(name: "Model Train Controller Track", namespace: "trainops", author: "Model Train Controller") {
+  definition(name: "Model Train Controller Track", namespace: "modelTrainController", author: "Model Train Controller") {
     capability "Actuator"
     capability "Switch"
     capability "SwitchLevel"

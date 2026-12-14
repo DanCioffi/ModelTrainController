@@ -18,7 +18,7 @@
  */
 definition(
   name: "Model Train Controller",
-  namespace: "trainops",
+  namespace: "modelTrainController",
   author: "Model Train Controller",
   description: "Runs model train tracks from a master switch, each on its own schedule",
   category: "Convenience",
@@ -350,8 +350,6 @@ def updated() {
 }
 
 def initialize() {
-  // Renamed 2026-12-14. An app already installed keeps its old label until told otherwise.
-  if (app.label == "Train Operations") app.updateLabel("Model Train Controller")
   if (!masterSwitch()) {
     def created = addChildDevice("hubitat", "Virtual Switch", masterId(),
                                  [name: masterName(), label: masterName(), isComponent: false])
@@ -419,7 +417,7 @@ private void setUpTrack(int n) {
       return
     }
     try {
-      track = addChildDevice("trainops", "Model Train Controller Track", trackSwitchId(n),
+      track = addChildDevice("modelTrainController", "Model Train Controller Track", trackSwitchId(n),
                              [name: virtualName(n), label: virtualName(n), isComponent: false])
     } catch (Exception e) {
       atomicState.driverMissing = true
@@ -1368,7 +1366,7 @@ private String deviceNames(List list) {
 }
 
 private String trackSwitchId(int n) {
-  return "trainops-" + app.id + "-track-" + n
+  return "modelTrainController-" + app.id + "-track-" + n
 }
 
 private trackSwitch(int n) {
@@ -1397,7 +1395,7 @@ private String statusLine(int n) {
 // --- Master switch and logging -------------------------------------------------------------------------------
 
 private String masterId() {
-  return "trainops-master-" + app.id
+  return "modelTrainController-master-" + app.id
 }
 
 private masterSwitch() {

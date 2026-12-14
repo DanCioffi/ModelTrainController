@@ -11,9 +11,9 @@ turned on or off by hand, levels, and the off when the master is turned off. Upd
 `ModelTrainControllerTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
 logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
 
-The app was called Train Operations until 2026-12-14. The folder, the GitHub repository, the `trainops`
-namespace and the `trainops-` device ids keep the old name: changing the ids would cut the owner's
-virtual devices and dashboard tiles off from the app.
+The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
+either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
+The folder and the GitHub repository are still called TrainOperations, the app's first name.
 
 `ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to a maximum set on the page (12 unless changed, 50 at most). It
