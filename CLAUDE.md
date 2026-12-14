@@ -13,7 +13,8 @@ logic: commands go to the app, and the app sets the device's state. It goes in D
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
-The folder and the GitHub repository are still called TrainOperations, the app's first name.
+The GitHub repository is DanCioffi/ModelTrainController. The folder on the owner's PC is still called
+TrainOperations, the app's first name.
 
 `ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to a maximum set on the page (12 unless changed, 50 at most). It
