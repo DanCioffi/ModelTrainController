@@ -1,5 +1,5 @@
 /**
- * Train Operations - model train tracks, up to a number the owner sets, run from one master switch.
+ * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -10,16 +10,16 @@
  *   delay    - waiting out the start delay
  *   running  - the devices are on; the only phase in which they are
  *   resting  - between runs, waiting to run again
- * Each track has a virtual device, from TrainOperationsTrackDriver.groovy, which is on in "running" and off in the other
+ * Each track has a virtual device, from ModelTrainControllerTrackDriver.groovy, which is on in "running" and off in the other
  * three. It passes its commands to trackOn, trackOff and trackSetLevel here, and showTrack is all that sets its state.
  *
  * Everything saved goes in atomicState, never state: timers can overlap, and the two share one store, so a late save
  * of state could undo a phase change.
  */
 definition(
-  name: "Train Operations",
+  name: "Model Train Controller",
   namespace: "trainops",
-  author: "Train Operations",
+  author: "Model Train Controller",
   description: "Runs model train tracks from a master switch, each on its own schedule",
   category: "Convenience",
   singleInstance: true,
@@ -42,13 +42,13 @@ mappings {
 
 def mainPage() {
   boolean tilesReady = haveAccessToken()
-  dynamicPage(name: "mainPage", title: "Train Operations", install: true, uninstall: true) {
+  dynamicPage(name: "mainPage", title: "Model Train Controller", install: true, uninstall: true) {
     List tracks = trackList()
     int open = openTrack()
 
     if (atomicState.driverMissing) {
       section {
-        paragraph "<b>The tracks cannot run yet.</b> Add TrainOperationsTrackDriver.groovy under Drivers Code on the " +
+        paragraph "<b>The tracks cannot run yet.</b> Add ModelTrainControllerTrackDriver.groovy under Drivers Code on the " +
                   "hub, then come back here and click Done."
       }
     }
@@ -110,7 +110,7 @@ def mainPage() {
         paragraph "For a switch with a countdown, add a tile to a dashboard: pick the track's virtual device, the template " +
                   "<b>Attribute</b>, and the attribute <b>tile</b>. It works on a local dashboard, not a cloud one."
       } else {
-        paragraph "<b>The countdown tile needs OAuth.</b> On the hub open Apps Code, then Train Operations, choose " +
+        paragraph "<b>The countdown tile needs OAuth.</b> On the hub open Apps Code, then Model Train Controller, choose " +
                   "OAuth, then Enable OAuth in App, and Update. Then open this page again and click Done."
       }
     }
@@ -350,6 +350,8 @@ def updated() {
 }
 
 def initialize() {
+  // Renamed 2026-12-14. An app already installed keeps its old label until told otherwise.
+  if (app.label == "Train Operations") app.updateLabel("Model Train Controller")
   if (!masterSwitch()) {
     def created = addChildDevice("hubitat", "Virtual Switch", masterId(),
                                  [name: masterName(), label: masterName(), isComponent: false])
@@ -386,7 +388,7 @@ def initialize() {
 }
 
 def uninstalled() {
-  eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") stopTrack(n, "Train Operations was removed") }
+  eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") stopTrack(n, "Model Train Controller was removed") }
   getChildDevices().each { device -> deleteChildDevice(device.deviceNetworkId) }
 }
 
@@ -417,11 +419,11 @@ private void setUpTrack(int n) {
       return
     }
     try {
-      track = addChildDevice("trainops", "Train Operations Track", trackSwitchId(n),
+      track = addChildDevice("trainops", "Model Train Controller Track", trackSwitchId(n),
                              [name: virtualName(n), label: virtualName(n), isComponent: false])
     } catch (Exception e) {
       atomicState.driverMissing = true
-      log.error "${trackName(n)}: could not create its virtual device. Is TrainOperationsTrackDriver.groovy " +
+      log.error "${trackName(n)}: could not create its virtual device. Is ModelTrainControllerTrackDriver.groovy " +
                 "installed under Drivers Code? ${e.message}"
       return
     }
@@ -903,7 +905,7 @@ private List masterSessions() {
 // works and count the seconds by itself. Events once a second from every track would be a lot to ask of the hub.
 private String tileFrame(int n) {
   String token = atomicState.accessToken
-  if (!token) return "Turn on OAuth for Train Operations in Apps Code"
+  if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
   String version = (phase(n) + masterIsOn() + next?.at + next?.to).hashCode().toString()
