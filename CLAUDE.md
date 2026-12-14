@@ -1,4 +1,4 @@
-# TrainOperations
+# Model Train Controller
 
 A Hubitat app, written in Groovy, that turns model trains on and off on a schedule.
 
@@ -8,10 +8,14 @@ Written 2026-12-14 and running on the owner's hub the same day, with the tracks'
 created and working. Not yet confirmed there: schedules, the countdown tile, detection of devices
 turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
 
-`TrainOperationsTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
+`ModelTrainControllerTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
 logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
 
-`TrainOperations.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
+The app was called Train Operations until 2026-12-14. The folder, the GitHub repository, the `trainops`
+namespace and the `trainops-` device ids keep the old name: changing the ids would cut the owner's
+virtual devices and dashboard tiles off from the app.
+
+`ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to a maximum set on the page (12 unless changed, 50 at most). It
 starts with track 1 and offers the next only when the last is complete. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
@@ -32,7 +36,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
 - **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
   pattern, and follow a change of either unless the label was edited on the device's own page. The
-  device name is kept the same as the label. The type is always Train Operations Track, whatever the
+  device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
   control type: do not add a driver per type.
 - **Start status**: On, Delay, Off, or Not Set (same as Off). It applies when the master is turned on
   or, for a track with a schedule, when the schedule's window begins.
