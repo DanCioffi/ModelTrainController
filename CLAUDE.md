@@ -4,12 +4,15 @@ A Hubitat app, written in Groovy, that turns model trains on and off on a schedu
 
 ## Status
 
-Written 2026-12-14, and not yet compiled or run on a hub. Update this line once it has been.
+Written 2026-12-14 and running on the owner's hub the same day, with the tracks' virtual devices
+created and working. Not yet confirmed there: schedules, the countdown tile, detection of devices
+turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
 
 `TrainOperationsTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
 logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
 
-`TrainOperations.groovy` is the whole app: one page, a master virtual switch, and up to 12 tracks. It
+`TrainOperations.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
+to a maximum set on the page (12 unless changed, 50 at most). It
 starts with track 1 and offers the next only when the last is complete. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
 
@@ -32,7 +35,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Track virtual device**: shows whether the track is on, and is the manual override, from a
   dashboard too. Its level sets all the track's dimmers. Only `showTrack()` sets its state.
 - **On or off by hand** at the outlet itself is detected by `deviceHandler`. On starts the track's on
-  cycle, as it does from a dashboard; off stops it once all the track's devices are off. With the
+  cycle, as it does from a dashboard; off stops it once all the track's devices are off, and it stays
+  off. Off from a dashboard is different by the owner's choice: the track waits out its delay time,
+  counting down on the tile, and goes on again. With the
   master off, a device turned on is turned off again. Reports within 10 seconds of the app's own
   command are not trusted to be a person.
 - **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
@@ -41,9 +46,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   changes.
 
 Each track is a four-phase machine (off, delay, running, resting). Change the phase before commanding
-a device: `deviceHandler` tells the app's own commands from the owner's by comparing the two. The app uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved
-values are all named `t3_...`; go through `setting()`, `saved()` and `save()`. Timers are shared
-handlers told apart by `data.track`, so they need `overwrite: false` and must tolerate firing late.
+a device: `deviceHandler` tells the app's own commands from the owner's by comparing the two. The app
+uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved values are all
+named `t3_...`; go through `setting()`, `saved()` and `save()`. Timers are shared handlers told apart
+by `data.track`, so they need `overwrite: false` and must tolerate firing late.
 
 ## The platform, and what it forbids
 
