@@ -1,8 +1,8 @@
 /**
- * Train Operations - up to 12 model train tracks, run from one master switch.
+ * Train Operations - model train tracks, up to a number the owner sets, run from one master switch.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
- * has a number, 1 to 12, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
+ * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
  * and the atomicState values t3_phase, t3_phaseStarted are all track 3's.
  *
  * A track is always in one of four phases:
@@ -20,7 +20,7 @@ definition(
   name: "Train Operations",
   namespace: "trainops",
   author: "Train Operations",
-  description: "Runs up to 12 model train tracks from a master switch, each on its own schedule",
+  description: "Runs model train tracks from a master switch, each on its own schedule",
   category: "Convenience",
   singleInstance: true,
   iconUrl: "",
@@ -69,6 +69,12 @@ def mainPage() {
               description: "Choose them all here, then give each track its own below",
               multiple: true, required: true, submitOnChange: true)
       }
+      // submitOnChange saves it as soon as it is entered, without waiting for Done.
+      input(name: "maxTracks", type: "number", title: "Maximum number of tracks (1 to 50)",
+            defaultValue: 12, range: "1..50", required: true, submitOnChange: true)
+      if (tracks.size() > maxTracks()) {
+        paragraph "You already have ${tracks.size()} tracks. They all keep working, but no more can be added."
+      }
     }
 
     section("<b>Tracks</b>") {
@@ -87,7 +93,7 @@ def mainPage() {
       } else if (tracks.size() < maxTracks()) {
         input(name: "add", type: "button", title: "Add another track (${tracks.size()} of ${maxTracks()} used)")
       } else {
-        paragraph "All ${maxTracks()} tracks are in use."
+        paragraph "All ${maxTracks()} tracks are in use. To add more, raise the maximum number of tracks above."
       }
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
@@ -214,8 +220,10 @@ def appButtonHandler(String button) {
 
 // --- The list of tracks ---------------------------------------------------------------------------------------
 
+// The owner's to set (2026-12-14), 12 until they do. Lowering it never removes a track, it only stops more being added.
 private int maxTracks() {
-  return 12
+  int most = (settings.maxTracks ?: 12) as Integer
+  return most < 1 ? 1 : (most > 50 ? 50 : most)
 }
 
 // The numbers in use, lowest first. A new app starts with track 1, waiting to be filled in.
@@ -466,9 +474,12 @@ private void turnOnByHand(int n, String reason) {
   else log.info "${trackName(n)}: cannot be turned on while the master switch is off"
 }
 
-// Also calls off a run that is still to come, when the track is waiting out a delay.
+// Off from a dashboard ends this run, not the cycle: the track waits out its delay time and goes on again, and the tile
+// counts down to it (2026-12-14: "When a switch is off it should display the countdown to the next On cycle"). A second
+// off, while it is waiting, calls off the run to come. Off at the outlet itself is different, see stopIfAllOff.
 private void turnOffByHand(int n, String reason) {
-  if (phase(n) != "off") stopTrack(n, reason)
+  if (phase(n) == "running" && masterIsOn() && restSeconds(n) > 0 && allowedNow(n)) rest(n, reason)
+  else if (phase(n) != "off") stopTrack(n, reason)
 }
 
 // The outlet, switch or relay itself changed. If that disagrees with the phase it was not this app's doing: the app
@@ -505,7 +516,8 @@ def deviceOffAgain(Map data) {
   if (!devices(n).any { justCommanded(n, it) }) stopIfAllOff(n)
 }
 
-// A track with several devices runs until the last of them is turned off.
+// A track with several devices runs until the last of them is turned off. It then stays off, with no next run: whoever is
+// standing at the outlet may have their hands on the layout.
 private void stopIfAllOff(int n) {
   List expected = devices(n).findAll { !hasLevel(it) || levelFor(n, it) > 0 }
   if (!expected || expected.any { it.currentValue("switch", true) == "on" }) return
@@ -629,12 +641,12 @@ private void startRun(int n, String reason) {
   log.info "${trackName(n)}: ON (${reason})"
 }
 
-private void rest(int n) {
+private void rest(int n, String reason) {
   setPhase(n, "resting")
   armPhaseTimer(n)
   turnOff(n)
   showTrack(n)
-  log.info "${trackName(n)}: OFF for ${restSeconds(n).intdiv(60)} minutes (run time is over)"
+  log.info "${trackName(n)}: OFF for ${restSeconds(n).intdiv(60)} minutes (${reason})"
 }
 
 private void stopTrack(int n, String reason) {
@@ -749,7 +761,7 @@ private Long nextScheduledStart(int n) {
 // --- The dashboard tile ---------------------------------------------------------------------------------------
 
 // An Attribute tile only shows things, so what it shows is a small page of the app's own, which can have a switch that
-// works and count the seconds by itself. Events once a second from 12 tracks would be a lot to ask of the hub.
+// works and count the seconds by itself. Events once a second from every track would be a lot to ask of the hub.
 private String tileFrame(int n) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Train Operations in Apps Code"
@@ -917,7 +929,7 @@ private void endPhase(int n) {
       break
     case "running":
       if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
-      else if (restSeconds(n) > 0 && allowedNow(n)) rest(n)
+      else if (restSeconds(n) > 0 && allowedNow(n)) rest(n, "run time is over")
       else stopTrack(n, "run time is over")
       break
   }
