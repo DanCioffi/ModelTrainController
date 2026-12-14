@@ -21,13 +21,23 @@ child app per track; the owner asked for a single app the same day, so do not sp
 Model trains are plugged into switches, relays or motor controls that Hubitat controls. The app's
 whole job is to decide when those go on and when they go off, and to be trustworthy about the off.
 
-- **Master switch.** On, the tracks may run; off, every track shuts down and stays down.
+- **Master switch.** On, the tracks may run; off, every track shuts down and stays down. It can have a
+  daily start and end time. They act as the moment passes, so turning it by hand holds until the next.
+- **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
+  delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
   other track has. A device never belongs to two tracks.
-- **Level**: any device with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
-  100% setting and is turned on with `setLevel()`, never `on()`. Others get plain on and off.
-- **Start status**: On, Delay (with its minutes), Off, or Not Set (same as Off). It applies when the
-  master is turned on or, for a track with a schedule, when the schedule's window begins.
+- **Control Type**, per track: Switch (the default), Motor Control or Dimmer. The last two behave alike:
+  any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
+  100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
+- **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
+  pattern, and follow a change of either unless the label was edited on the device's own page. The
+  device name is kept the same as the label. The type is always Train Operations Track, whatever the
+  control type: do not add a driver per type.
+- **Start status**: On, Delay, Off, or Not Set (same as Off). It applies when the master is turned on
+  or, for a track with a schedule, when the schedule's window begins.
+- **Start Delay** in minutes, on every track: how long after that moment a track set to On or Delay
+  turns on, so tracks can be staggered. Turning a track on by hand does not wait for it.
 - **Run time** in minutes; 0 is continuous, up to the app's longest-run limit (12 hours unless
   changed).
 - **Delay time** in minutes off between runs; 0 means run once. Not the same as the start delay.
@@ -128,7 +138,8 @@ that leaves a train running all night is a physical problem, not a log entry. So
 
 - Off is the safe state. If the app cannot tell what it should be doing, it turns things off.
 - Every on must have a scheduled off that does not depend on the same timer firing correctly - a
-  maximum run time enforced separately is worth the extra code.
+  maximum run time enforced separately is worth the extra code. The one exception is a perpetual
+  track, which the owner asked to have run whenever the master is on.
 - `uninstalled()`, and a disabled app, leave the trains off.
 
 ## Conventions

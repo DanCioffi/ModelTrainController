@@ -57,6 +57,13 @@ def mainPage() {
       input(name: "masterName", type: "text", title: "Name of the master switch",
             description: "Shown on dashboards and in the device list", defaultValue: "Trains Master", required: true)
       paragraph "${masterName()}: <b>${masterStatus()}</b>"
+      input(name: "masterTimes", type: "bool", title: "Turn the master switch on and off at set times every day",
+            defaultValue: false, submitOnChange: true)
+      if (settings.masterTimes) {
+        input(name: "masterStartTime", type: "time", title: "Start time: turn everything on", required: true)
+        input(name: "masterEndTime", type: "time", title: "End time: turn everything off", required: true)
+        paragraph "You can still turn the master on or off by hand. Turned on by hand, it stays on until the next end time."
+      }
     }
 
     section("<b>Outlets, switches and relays</b>") {
@@ -100,7 +107,7 @@ def mainPage() {
 
     section("<b>Dashboard</b>") {
       if (tilesReady) {
-        paragraph "For a switch with a countdown, add a tile to a dashboard: pick the track's device, the template " +
+        paragraph "For a switch with a countdown, add a tile to a dashboard: pick the track's virtual device, the template " +
                   "<b>Attribute</b>, and the attribute <b>tile</b>. It works on a local dashboard, not a cloud one."
       } else {
         paragraph "<b>The countdown tile needs OAuth.</b> On the hub open Apps Code, then Train Operations, choose " +
@@ -110,7 +117,7 @@ def mainPage() {
     section("<b>Safety</b>") {
       input(name: "maxHours", type: "number",
             title: "Longest any track may stay on without a break (hours, 1 to 168)",
-            description: "Also applies to a track whose run time is 0 (continuous)",
+            description: "Also applies to a run time of 0 (continuous), but not to a perpetual track",
             defaultValue: 12, range: "1..168", required: true)
     }
     section("<b>Logging</b>") {
@@ -138,34 +145,34 @@ private void trackSections(int n) {
       paragraph "<b>Not allowed:</b> a device here is also used by ${sharedWith(n).join(', ')}. " +
                 "Neither track will run until only one of them has it."
     }
-    devices(n).findAll { hasLevel(it) }.each { device ->
+
+    input(name: key(n, "controlType"), type: "enum", title: "Control Type",
+          description: "Switch turns on and off; Motor Control and Dimmer can also be set to a level",
+          options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
+    if (controlType(n) != "Switch" && devices(n).any { !hasLevel(it) }) {
+      paragraph "These can only be turned on and off, so they have no level: " +
+                "${deviceNames(devices(n).findAll { !hasLevel(it) })}."
+    }
+    devices(n).findAll { usesLevel(n, it) }.each { device ->
       input(name: levelKey(n, device), type: "number", title: "Level for ${device.displayName} (0 to 100%)",
             description: "The level it is turned on at; 0 keeps it off",
             defaultValue: 100, range: "0..100", required: true)
     }
-
-    input(name: key(n, "startStatus"), type: "enum", title: "Start status",
-          description: "What the track does when the master is turned on or, if it has a schedule, when that begins",
-          options: ["On", "Delay", "Off", "Not Set"], defaultValue: "Not Set", required: true, submitOnChange: true)
-    if (startStatus(n) == "Delay") {
-      input(name: key(n, "startDelayMinutes"), type: "number", title: "Minutes to wait before turning on",
-            defaultValue: 5, range: "0..1440", required: true)
+    if (devices(n)) {
+      paragraph "Virtual device: <b>${virtualName(n)}</b>. On a dashboard, use the template " +
+                "<b>${controlType(n) == 'Switch' ? 'Switch' : 'Dimmer'}</b>, or <b>Attribute</b> with the attribute " +
+                "<b>tile</b> for the switch with a countdown."
     }
-    input(name: key(n, "runMinutes"), type: "number", title: "Run time in minutes (0 = run continuously)",
-          defaultValue: 0, range: "0..10080", required: true)
-    input(name: key(n, "restMinutes"), type: "number",
-          title: "Delay time in minutes, off before running again (0 = run once, then stay off)",
-          defaultValue: 0, range: "0..10080", required: true)
 
-    input(name: key(n, "scheduleEnable"), type: "bool", title: "Run this track on a schedule",
+    input(name: key(n, "perpetual"), type: "bool",
+          title: "Perpetual: start at once and run whenever the master switch is on, with no delays",
           defaultValue: false, submitOnChange: true)
-    if (setting(n, "scheduleEnable")) {
-      boundaryInputs(n, "start", "Begin at")
-      boundaryInputs(n, "end", "End at")
-      input(name: key(n, "days"), type: "enum", title: "Only on these days (none = every day)",
-            options: dayNames(), multiple: true)
-      paragraph "The master switch must be on for the schedule to run. " +
-                "An end earlier than the beginning means the next day."
+    if (perpetual(n)) {
+      if (!settings.masterTimes) {
+        paragraph "The master switch has no end time, so this track runs until somebody turns it or the master off."
+      }
+    } else {
+      timingInputs(n)
     }
 
     input(name: "close${n}".toString(), type: "button", title: "Close track ${n}")
@@ -176,6 +183,32 @@ private void trackSections(int n) {
     } else {
       input(name: "remove${n}".toString(), type: "button", title: "Remove track ${n}")
     }
+  }
+}
+
+// Everything a perpetual track has no use for.
+private void timingInputs(int n) {
+  input(name: key(n, "startStatus"), type: "enum", title: "Start status",
+        description: "What the track does when the master is turned on or, if it has a schedule, when that begins",
+        options: ["On", "Delay", "Off", "Not Set"], defaultValue: "Not Set", required: true, submitOnChange: true)
+  input(name: key(n, "startDelayMinutes"), type: "number", title: "Start Delay (minutes)",
+        description: "How long after the master or the schedule starts this track before it turns on; 0 is at once",
+        defaultValue: unsetStartDelay(n), range: "0..1440", required: true)
+  input(name: key(n, "runMinutes"), type: "number", title: "Run time in minutes (0 = run continuously)",
+        defaultValue: 0, range: "0..10080", required: true)
+  input(name: key(n, "restMinutes"), type: "number",
+        title: "Delay time in minutes, off before running again (0 = run once, then stay off)",
+        defaultValue: 0, range: "0..10080", required: true)
+
+  input(name: key(n, "scheduleEnable"), type: "bool", title: "Run this track on a schedule",
+        defaultValue: false, submitOnChange: true)
+  if (hasSchedule(n)) {
+    boundaryInputs(n, "start", "Begin at")
+    boundaryInputs(n, "end", "End at")
+    input(name: key(n, "days"), type: "enum", title: "Only on these days (none = every day)",
+          options: dayNames(), multiple: true)
+    paragraph "The master switch must be on for the schedule to run. " +
+              "An end earlier than the beginning means the next day."
   }
 }
 
@@ -254,6 +287,7 @@ private void removeTrack(int n) {
 
   // Cleared completely, or the next track to be given this number would start with this one's settings.
   ["name", "devices", "startStatus", "startDelayMinutes", "runMinutes", "restMinutes", "scheduleEnable", "days",
+   "perpetual", "controlType",
    "startType", "startTime", "startOffset", "endType", "endTime", "endOffset"].each { app.removeSetting(key(n, it)) }
   allDevices().each { device ->
     app.removeSetting(levelKey(n, device))
@@ -261,7 +295,8 @@ private void removeTrack(int n) {
     save(n, "liveLevel" + device.id, null)
     save(n, "commandAt" + device.id, null)
   }
-  ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames"].each { save(n, it, null) }
+  ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
+   "controlType"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -278,7 +313,7 @@ private String whatIsMissing(int n) {
   if (!setting(n, "name")) missing << "a name"
   if (!devices(n)) missing << "an outlet, switch or relay"
   if (sharedWith(n)) missing << "a device that ${sharedWith(n).join(', ')} does not use"
-  if (setting(n, "scheduleEnable")) {
+  if (hasSchedule(n)) {
     if (boundaryType(n, "start") == "time" && !setting(n, "startTime")) missing << "a time to begin"
     if (boundaryType(n, "end") == "time" && !setting(n, "endTime")) missing << "a time to end"
   }
@@ -317,15 +352,20 @@ def updated() {
 def initialize() {
   if (!masterSwitch()) {
     def created = addChildDevice("hubitat", "Virtual Switch", masterId(),
-                                 [name: "Train Operations Master", label: masterName(), isComponent: false])
+                                 [name: masterName(), label: masterName(), isComponent: false])
     // A new master starts off: adding the app must never be what starts a train.
     created.off()
     log.info "Created the master switch, ${masterName()}"
   }
   // Only when the name here has changed, so a label given on the device's own page is not undone by every Done.
   String before = atomicState.masterLabel ?: "Trains Master"
-  if (before != masterName()) masterSwitch().setLabel(masterName())
+  String label = masterSwitch().label
+  if (before != masterName()) {
+    label = masterName()
+    masterSwitch().setLabel(label)
+  }
   atomicState.masterLabel = masterName()
+  matchName(masterSwitch(), label)
   subscribe(masterSwitch(), "switch", "masterHandler")
   atomicState.driverMissing = false
   eachTrack("set up") { n -> setUpTrack(n) }
@@ -335,12 +375,30 @@ def initialize() {
 
   // On the minute, so a track scheduled for 7:00 starts at 7:00 and not at some second in the minute after it.
   schedule("0 * * * * ?", "everyMinute")
+  // The minute check turns the master off at its end time. This is the second timer behind that off.
+  Long end = momentOn("masterEndTime", 0)
+  if (end != null) {
+    Calendar calendar = Calendar.getInstance(location.timeZone)
+    calendar.setTimeInMillis(end)
+    schedule("20 ${calendar.get(Calendar.MINUTE)} ${calendar.get(Calendar.HOUR_OF_DAY)} * * ?".toString(), "masterEndAgain")
+  }
   if (settings.logEnable) runIn(1800, "logsOff")
 }
 
 def uninstalled() {
   eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") stopTrack(n, "Train Operations was removed") }
   getChildDevices().each { device -> deleteChildDevice(device.deviceNetworkId) }
+}
+
+// The hub gives a device a name and a label, and the owner wants the two alike (2026-12-14). The label is the one that is
+// followed, as it is the one people edit. Only a name, so failing to set it must not stop the track being set up.
+private void matchName(device, String label) {
+  if (!label || device.name == label) return
+  try {
+    device.setName(label)
+  } catch (Exception e) {
+    log.warn "Could not change the device name of ${label}: ${e.message}"
+  }
 }
 
 private void setUpTrack(int n) {
@@ -360,19 +418,28 @@ private void setUpTrack(int n) {
     }
     try {
       track = addChildDevice("trainops", "Train Operations Track", trackSwitchId(n),
-                             [name: "Train Operations Track", label: trackName(n), isComponent: false])
+                             [name: virtualName(n), label: virtualName(n), isComponent: false])
     } catch (Exception e) {
       atomicState.driverMissing = true
       log.error "${trackName(n)}: could not create its virtual device. Is TrainOperationsTrackDriver.groovy " +
                 "installed under Drivers Code? ${e.message}"
       return
     }
-    log.info "${trackName(n)}: created its virtual device"
+    log.info "${trackName(n)}: created its virtual device, ${virtualName(n)}"
   }
-  // Follow a rename of the track, but leave alone a label the owner has changed on the device itself.
-  String before = saved(n, "label")
-  if (before && before != trackName(n) && track.label == before) track.setLabel(trackName(n))
-  save(n, "label", trackName(n))
+  // Settled now, before the label is saved, as controlType takes a track without a saved label for a new one.
+  save(n, "controlType", controlType(n))
+  // Follow a change of device or control type, but leave alone a label the owner has given on the device's own page.
+  if (devices(n)) {
+    String before = saved(n, "label")
+    String label = track.label
+    if (before && before != virtualName(n) && label == before) {
+      label = virtualName(n)
+      track.setLabel(label)
+    }
+    save(n, "label", virtualName(n))
+    matchName(track, label)
+  }
   warnOfRemovedDevices(n)
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
@@ -382,6 +449,14 @@ private void setUpTrack(int n) {
 
 // Clicking Done while a track is mid-run must not restart it: it carries on, timed by the settings as they are now.
 private void resumeAfterSave(int n) {
+  // Ticking the box is asking for the track to run. Only then, or one turned off by hand would start at every Done.
+  boolean newlyPerpetual = perpetual(n) && !saved(n, "wasPerpetual")
+  save(n, "wasPerpetual", perpetual(n))
+  if (newlyPerpetual && phase(n) != "running" && masterIsOn() && trackSwitch(n)) {
+    startRun(n, "now perpetual")
+    return
+  }
+
   String current = phase(n)
   if (saved(n, "windowOpen")) armWindowEnd(n)
   if (current == "off") return
@@ -390,8 +465,8 @@ private void resumeAfterSave(int n) {
     shutDown(n, "master switch is off")
   } else if (!allowedNow(n)) {
     stopTrack(n, "outside its schedule")
-  } else if (current == "delay" && startStatus(n) != "Delay") {
-    beginTrack(n, "start status changed")
+  } else if (current == "delay" && !startsItself(n)) {
+    stopTrack(n, "start status is ${startStatus(n)}")
   } else if (current == "resting" && restSeconds(n) == 0) {
     stopTrack(n, "no longer set to run again")
   } else {
@@ -404,7 +479,7 @@ private void resumeAfterSave(int n) {
 // A level changed on the page during a run takes effect on Done. One that reports off is left alone, unless it was the
 // level of 0 that kept it off: somebody may have turned it off at the wall.
 private void applyLevels(int n) {
-  devices(n).findAll { hasLevel(it) }.each { device ->
+  devices(n).findAll { usesLevel(n, it) }.each { device ->
     int wanted = levelFor(n, device)
     int before = (saved(n, "sentLevel" + device.id) ?: 0) as Integer
     boolean isOn = device.currentValue("switch") == "on"
@@ -519,7 +594,7 @@ def deviceOffAgain(Map data) {
 // A track with several devices runs until the last of them is turned off. It then stays off, with no next run: whoever is
 // standing at the outlet may have their hands on the layout.
 private void stopIfAllOff(int n) {
-  List expected = devices(n).findAll { !hasLevel(it) || levelFor(n, it) > 0 }
+  List expected = devices(n).findAll { !usesLevel(n, it) || levelFor(n, it) > 0 }
   if (!expected || expected.any { it.currentValue("switch", true) == "on" }) return
   stopTrack(n, "turned off by hand at the device")
 }
@@ -532,11 +607,42 @@ private boolean justCommanded(int n, device) {
 
 // The second timer behind every off. Each track also has its own; if one of those is lost, this finds it.
 def everyMinute() {
+  // Turning the master on starts the tracks through its own event; checking them as well would start them twice.
+  if (checkMasterTimes() == "on") return
   boolean masterOn = masterIsOn()
   eachTrack("check") { n ->
     checkTrack(n, masterOn)
     showTrack(n)
   }
+}
+
+// Turns the master at the moment a time passes, not for as long as it is between the two, so that turning it by hand
+// holds until the next time comes. A time that passed while the hub was down is acted on when it is back, and if both
+// did, the later one is.
+private String checkMasterTimes() {
+  long last = (atomicState.masterChecked ?: now()) as Long
+  atomicState.masterChecked = now()
+  Long start = lastMoment("masterStartTime")
+  Long end = lastMoment("masterEndTime")
+  boolean startDue = start != null && start > last
+  boolean endDue = end != null && end > last
+  if (endDue && (!startDue || end >= start)) return turnMaster("off")
+  if (startDue) return turnMaster("on")
+  return null
+}
+
+def masterEndAgain() {
+  // The time may have been changed since this was scheduled.
+  Long end = lastMoment("masterEndTime")
+  if (end != null && now() - end < 60000) turnMaster("off")
+}
+
+private String turnMaster(String to) {
+  if (!masterSwitch() || masterIsOn() == (to == "on")) return null
+  log.info "${masterName()}: turning ${to}, it is the ${to == 'on' ? 'start' : 'end'} time"
+  if (to == "on") masterSwitch().on()
+  else masterSwitch().off()
+  return to
 }
 
 private void checkTrack(int n, boolean masterOn) {
@@ -591,7 +697,7 @@ private void eachTrack(String action, Closure work) {
 
 private void masterTurnedOn(int n) {
   if (!trackSwitch(n)) return
-  if (setting(n, "scheduleEnable")) {
+  if (hasSchedule(n)) {
     // Forget the window last seen, so one that is already open counts as just opening.
     save(n, "windowOpen", false)
     checkWindow(n)
@@ -606,11 +712,10 @@ private void shutDown(int n, String reason) {
 }
 
 private void beginTrack(int n, String reason) {
-  String status = startStatus(n)
   long delay = startDelaySeconds(n)
-  if (status == "On" || (status == "Delay" && delay == 0)) {
+  if (startsItself(n) && delay == 0) {
     startRun(n, reason)
-  } else if (status == "Delay") {
+  } else if (startsItself(n)) {
     setPhase(n, "delay")
     armPhaseTimer(n)
     turnOff(n)
@@ -618,7 +723,7 @@ private void beginTrack(int n, String reason) {
     log.info "${trackName(n)}: waiting ${delay.intdiv(60)} minutes to start (${reason})"
   } else {
     // Off and Not Set are the same thing: only its virtual switch will run this track.
-    stopTrack(n, "start status is ${status}")
+    stopTrack(n, "start status is ${startStatus(n)}")
   }
 }
 
@@ -683,7 +788,7 @@ private void repeatOff(int n) {
 private void send(int n, device, String command) {
   save(n, "commandAt" + device.id, now())
   try {
-    if (command == "on" && hasLevel(device)) {
+    if (command == "on" && usesLevel(n, device)) {
       // Never on() for a dimmer: that brings back whatever level it last had. Setting a level turns it on by itself.
       int level = levelFor(n, device)
       save(n, "sentLevel" + device.id, level)
@@ -706,17 +811,17 @@ private void showTrack(int n) {
   if (!track) return
   // The hub drops an event that changes nothing, so this can be called freely.
   track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
-  if (devices(n).any { hasLevel(it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
+  if (devices(n).any { usesLevel(n, it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
   track.sendEvent(name: "tile", value: tileFrame(n))
 }
 
 // The track has one level and may have several dimmers. It shows the highest of them, and moving it sets them all.
 private int trackLevel(int n) {
-  return devices(n).findAll { hasLevel(it) }.collect { levelFor(n, it) }.max() ?: 0
+  return devices(n).findAll { usesLevel(n, it) }.collect { levelFor(n, it) }.max() ?: 0
 }
 
 private void setTrackLevel(int n, int level) {
-  List dimmers = devices(n).findAll { hasLevel(it) }
+  List dimmers = devices(n).findAll { usesLevel(n, it) }
   if (!dimmers) return
   dimmers.each { device ->
     // Saved twice: the setting for the page to show, and liveLevel because a changed setting may not be readable until
@@ -732,30 +837,64 @@ private void setTrackLevel(int n, int level) {
 // When the track will next turn on or off, as [at: a moment, to: "On" or "Off"], or null if nothing is coming.
 private Map nextChange(int n) {
   String current = phase(n)
-  Map window = setting(n, "scheduleEnable") ? currentWindow(n) : null
+  Map window = hasSchedule(n) ? currentWindow(n) : null
+  Long masterEnd = masterIsOn() ? nextMoment("masterEndTime") : null
+  // Whatever the track's own times say, it goes no further than its schedule or the master's end time.
+  long limit = farFuture()
+  if (window) limit = window.end as Long
+  if (masterEnd != null && masterEnd < limit) limit = masterEnd
+
   long at = phaseEnds(n)
   if (current == "running") {
-    // Started by hand outside its schedule there is no window, and the run time alone ends it.
-    if (window && (window.end as Long) < at) at = window.end as Long
-    return [at: at, to: "Off"]
+    if (perpetual(n) && masterEnd == null) return null
+    return [at: at < limit ? at : limit, to: "Off"]
   }
-  if (current != "off" && (!setting(n, "scheduleEnable") || (window && at < (window.end as Long)))) {
-    return [at: at, to: "On"]
-  }
-  Long next = nextScheduledStart(n)
+  if (current != "off" && at < limit && allowedNow(n)) return [at: at, to: "On"]
+  Long next = nextStart(n)
   return next == null ? null : [at: next, to: "On"]
 }
 
-private Long nextScheduledStart(int n) {
-  if (!setting(n, "scheduleEnable") || !masterIsOn()) return null
-  if (startStatus(n) != "On" && startStatus(n) != "Delay") return null
-  for (int day in 0..7) {
-    Map window = windowOn(n, day)
-    if (window && (window.begins as Long) > now()) {
-      return (window.begins as Long) + (startStatus(n) == "Delay" ? startDelaySeconds(n) * 1000 : 0)
+// The next time the track will start by itself: when the master's start time comes round, when its own schedule begins,
+// or for a track with both, when the two first overlap.
+private Long nextStart(int n) {
+  if (!startsItself(n)) return null
+  long delay = startDelaySeconds(n) * 1000
+  List windows = hasSchedule(n) ? (-1..8).collect { windowOn(n, it) }.findAll { it != null } : []
+
+  for (Map session in masterSessions()) {
+    long from = session.from as Long
+    long until = session.until as Long
+    if (!hasSchedule(n)) {
+      // With the master already on, its start has been and gone.
+      if (!session.current && from + delay < until) return from + delay
+    } else {
+      for (Map window in windows) {
+        long begins = window.begins as Long
+        long ends = window.end as Long
+        if (session.current && begins <= from) continue
+        if (begins < from) begins = from
+        if (begins < ends && begins + delay < ends && begins + delay < until) return begins + delay
+      }
     }
   }
   return null
+}
+
+// When the master is on: now, if it is, and then each day from its start time to its end time.
+private List masterSessions() {
+  List sessions = []
+  long after = now()
+  if (masterIsOn()) {
+    Long end = nextMoment("masterEndTime")
+    sessions << [from: now(), until: end ?: farFuture(), current: true]
+    after = end ?: farFuture()
+  }
+  List starts = (0..8).collect { momentOn("masterStartTime", it) }.findAll { it != null && it >= after }
+  List ends = (0..9).collect { momentOn("masterEndTime", it) }.findAll { it != null }
+  starts.each { start ->
+    sessions << [from: start, until: ends.find { it > start } ?: farFuture(), current: false]
+  }
+  return sessions
 }
 
 // --- The dashboard tile ---------------------------------------------------------------------------------------
@@ -937,6 +1076,8 @@ private void endPhase(int n) {
 
 // Worked out from the start and the settings, never stored, so a changed setting cannot leave a stale end behind.
 private long phaseEnds(int n) {
+  long started = (saved(n, "phaseStarted") ?: 0) as Long
+  if (phase(n) == "running" && perpetual(n)) return farFuture()
   long seconds = 0
   switch (phase(n)) {
     case "delay":
@@ -949,13 +1090,14 @@ private long phaseEnds(int n) {
       seconds = restSeconds(n)
       break
   }
-  long started = (saved(n, "phaseStarted") ?: 0) as Long
   return started + seconds * 1000
 }
 
 // All the tracks share one handler, so overwrite has to be false or each would cancel the others' timers. The ones
 // left over from a track's earlier phases are harmless: endPhase checks the clock first.
 private void armPhaseTimer(int n) {
+  // Nothing to time: a perpetual run ends with the master, which the minute check also watches.
+  if (phase(n) == "running" && perpetual(n)) return
   long seconds = (phaseEnds(n) - now() + 999).intdiv(1000)
   if (seconds < 1) seconds = 1
   runIn(seconds, "phaseEnded", [overwrite: false, data: [track: n]])
@@ -967,11 +1109,16 @@ private long runSeconds(int n) {
 }
 
 private long restSeconds(int n) {
-  return minutes(n, "restMinutes", 0) * 60
+  return perpetual(n) ? 0 : minutes(n, "restMinutes", 0) * 60
 }
 
 private long startDelaySeconds(int n) {
-  return minutes(n, "startDelayMinutes", 5) * 60
+  return perpetual(n) ? 0 : minutes(n, "startDelayMinutes", unsetStartDelay(n)) * 60
+}
+
+// Start Delay was first asked for only with the status Delay, as 5 minutes. A track saved then keeps its 5.
+private long unsetStartDelay(int n) {
+  return startStatus(n) == "Delay" ? 5 : 0
 }
 
 // The default has to match the one shown on the page: a number the owner left as it was may never have been saved.
@@ -986,9 +1133,34 @@ private long maxRunSeconds() {
   return hours * 3600
 }
 
-// Continuous still has an end: no switch here is ever turned on without an off to follow it.
+// Continuous still has an end. Only a perpetual track is ever turned on without an off to follow it.
 private boolean runIsCapped(int n) {
   return runSeconds(n) == 0 || runSeconds(n) > maxRunSeconds()
+}
+
+// --- The master's times ---------------------------------------------------------------------------------------
+
+// The master's start or end time on the day that many days from today, or null if it has none.
+private Long momentOn(String name, int day) {
+  String time = settings[name]
+  if (!settings.masterTimes || !time) return null
+  Calendar calendar = Calendar.getInstance(location.timeZone)
+  calendar.setTime(timeToday(time, location.timeZone))
+  calendar.add(Calendar.DAY_OF_MONTH, day)
+  return calendar.getTimeInMillis()
+}
+
+private Long nextMoment(String name) {
+  return [0, 1].collect { momentOn(name, it) }.find { it != null && it > now() }
+}
+
+private Long lastMoment(String name) {
+  return [0, -1].collect { momentOn(name, it) }.find { it != null && it <= now() }
+}
+
+// Stands for "no end" where a time is needed. Ten years, as the largest number there is would overflow when added to.
+private long farFuture() {
+  return now() + 315360000000L
 }
 
 // --- Schedule -------------------------------------------------------------------------------------------------
@@ -997,7 +1169,7 @@ private boolean runIsCapped(int n) {
 // that opened while the hub was restarting is still noticed.
 private void checkWindow(int n) {
   boolean wasOpen = saved(n, "windowOpen") == true
-  if (!setting(n, "scheduleEnable")) {
+  if (!hasSchedule(n)) {
     if (wasOpen) save(n, "windowOpen", false)
     return
   }
@@ -1019,7 +1191,7 @@ private void armWindowEnd(int n) {
 }
 
 private boolean allowedNow(int n) {
-  return !setting(n, "scheduleEnable") || currentWindow(n) != null
+  return !hasSchedule(n) || currentWindow(n) != null
 }
 
 // The window we are inside, or null. Yesterday's is looked at too, for one that runs past midnight.
@@ -1114,6 +1286,22 @@ private String startStatus(int n) {
   return setting(n, "startStatus") ?: "Not Set"
 }
 
+// On and Delay both start the track after its Start Delay, every track having one so that they can be staggered
+// (2026-12-14). Off and Not Set leave it to be turned on by hand.
+private boolean startsItself(int n) {
+  return perpetual(n) || startStatus(n) == "On" || startStatus(n) == "Delay"
+}
+
+// For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
+// schedule, and the owner chose for it to have no longest run either.
+private boolean perpetual(int n) {
+  return setting(n, "perpetual") == true
+}
+
+private boolean hasSchedule(int n) {
+  return !perpetual(n) && setting(n, "scheduleEnable") == true
+}
+
 // A device removed from the hub is a normal thing to find here, not an error. The app's own virtual switches are left
 // out: a track that controlled a track's switch would be turning itself on and off.
 private List allDevices() {
@@ -1131,6 +1319,27 @@ private List devices(int n) {
 // using, and so does any other dimmer.
 private boolean hasLevel(device) {
   return device.hasCommand("setLevel")
+}
+
+private List controlTypes() {
+  return ["Switch", "Motor Control", "Dimmer"]
+}
+
+// Switch unless the owner says otherwise. A track with a dimmer from before there was a choice (2026-12-14) counts as
+// Dimmer, or it would lose its level and come on at whatever it was last set to.
+private String controlType(int n) {
+  String chosen = setting(n, "controlType") ?: saved(n, "controlType")
+  if (chosen) return chosen
+  return saved(n, "label") && devices(n).any { hasLevel(it) } ? "Dimmer" : "Switch"
+}
+
+private boolean usesLevel(int n, device) {
+  return controlType(n) != "Switch" && hasLevel(device)
+}
+
+// The owner's pattern: "Virtual Switch - Christmas - Christmas Train", the last part being the device's own name.
+private String virtualName(int n) {
+  return "Virtual " + controlType(n) + " - " + deviceNames(devices(n))
 }
 
 private String levelKey(int n, device) {
@@ -1174,7 +1383,7 @@ private String statusLine(int n) {
       text = "Delayed, starts " + until
       break
     case "running":
-      text = "<b>On</b>, until " + until + " at the latest"
+      text = perpetual(n) ? "<b>On</b>, until the master is turned off" : "<b>On</b>, until " + until + " at the latest"
       break
     case "resting":
       text = "Off, runs again " + until
