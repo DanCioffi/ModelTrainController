@@ -10,9 +10,8 @@
  *   delay    - waiting out the start delay
  *   running  - the devices are on; the only phase in which they are
  *   resting  - between runs, waiting to run again
- * The track's virtual switch is on in "running" and off in the other three. For a track with a dimmer it is a virtual
- * dimmer instead, so a dashboard can set the level as well (2026-12-14: "can the track controls be live on a Hubitat
- * dashboard?").
+ * Each track has a virtual device, from TrainOperationsTrackDriver.groovy, which is on in "running" and off in the other
+ * three. It passes its commands to trackOn, trackOff and trackSetLevel here, and showTrack is all that sets its state.
  *
  * Everything saved goes in atomicState, never state: timers can overlap, and the two share one store, so a late save
  * of state could undo a phase change.
@@ -32,12 +31,33 @@ preferences {
   page(name: "mainPage")
 }
 
+// What the dashboard tile's own page asks of the app. The hub refuses any request without the app's access token.
+mappings {
+  path("/track/:n") { action: [GET: "tilePage"] }
+  path("/track/:n/state") { action: [GET: "tileState"] }
+  path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
+}
+
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
+  boolean tilesReady = haveAccessToken()
   dynamicPage(name: "mainPage", title: "Train Operations", install: true, uninstall: true) {
     List tracks = trackList()
     int open = openTrack()
+
+    if (atomicState.driverMissing) {
+      section {
+        paragraph "<b>The tracks cannot run yet.</b> Add TrainOperationsTrackDriver.groovy under Drivers Code on the " +
+                  "hub, then come back here and click Done."
+      }
+    }
+
+    section("<b>Master switch</b>") {
+      input(name: "masterName", type: "text", title: "Name of the master switch",
+            description: "Shown on dashboards and in the device list", defaultValue: "Trains Master", required: true)
+      paragraph "${masterName()}: <b>${masterStatus()}</b>"
+    }
 
     section("<b>Outlets, switches and relays</b>") {
       // The app cannot turn off a device that is no longer selected, so the lists are locked while a track runs.
@@ -52,7 +72,6 @@ def mainPage() {
     }
 
     section("<b>Tracks</b>") {
-      paragraph "Master switch: <b>${masterStatus()}</b>"
       tracks.each { n ->
         paragraph statusLine(n)
         if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
@@ -73,6 +92,15 @@ def mainPage() {
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
 
+    section("<b>Dashboard</b>") {
+      if (tilesReady) {
+        paragraph "For a switch with a countdown, add a tile to a dashboard: pick the track's device, the template " +
+                  "<b>Attribute</b>, and the attribute <b>tile</b>. It works on a local dashboard, not a cloud one."
+      } else {
+        paragraph "<b>The countdown tile needs OAuth.</b> On the hub open Apps Code, then Train Operations, choose " +
+                  "OAuth, then Enable OAuth in App, and Update. Then open this page again and click Done."
+      }
+    }
     section("<b>Safety</b>") {
       input(name: "maxHours", type: "number",
             title: "Longest any track may stay on without a break (hours, 1 to 168)",
@@ -223,6 +251,7 @@ private void removeTrack(int n) {
     app.removeSetting(levelKey(n, device))
     save(n, "sentLevel" + device.id, null)
     save(n, "liveLevel" + device.id, null)
+    save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames"].each { save(n, it, null) }
 
@@ -280,12 +309,17 @@ def updated() {
 def initialize() {
   if (!masterSwitch()) {
     def created = addChildDevice("hubitat", "Virtual Switch", masterId(),
-                                 [name: "Train Operations Master", label: "Trains Master", isComponent: false])
+                                 [name: "Train Operations Master", label: masterName(), isComponent: false])
     // A new master starts off: adding the app must never be what starts a train.
     created.off()
-    log.info "Created the master switch, Trains Master"
+    log.info "Created the master switch, ${masterName()}"
   }
+  // Only when the name here has changed, so a label given on the device's own page is not undone by every Done.
+  String before = atomicState.masterLabel ?: "Trains Master"
+  if (before != masterName()) masterSwitch().setLabel(masterName())
+  atomicState.masterLabel = masterName()
   subscribe(masterSwitch(), "switch", "masterHandler")
+  atomicState.driverMissing = false
   eachTrack("set up") { n -> setUpTrack(n) }
   // Open the page on the list next time, unless there is a track still to finish.
   atomicState.openTrack = trackList().find { !trackComplete(it) } ?: 0
@@ -302,36 +336,40 @@ def uninstalled() {
 }
 
 private void setUpTrack(int n) {
-  boolean dimmable = devices(n).any { hasLevel(it) }
-  // A plain switch cannot become a dimmer, so a track given its first dimmer gets a new one. The other way round is
-  // left alone: a level nobody uses does no harm, and replacing the device would empty its dashboard tile.
-  if (trackSwitch(n) && dimmable && trackComplete(n) && !hasLevel(trackSwitch(n))) {
-    log.warn "${trackName(n)}: its virtual switch is now a virtual dimmer. Add it to your dashboards again."
+  // Looked up once and kept: straight after a delete the hub may still answer with the device that is gone, and the
+  // track would then be left without one (2026-12-14, "I only have one virtual switch created").
+  def track = trackSwitch(n)
+  // An early version used the hub's own Virtual Switch, which has no tile.
+  if (track && trackComplete(n) && !track.hasAttribute("tile")) {
+    log.warn "${trackName(n)}: its virtual device is being replaced. Add it to your dashboards again."
     deleteChildDevice(trackSwitchId(n))
+    track = null
   }
-  if (!trackSwitch(n)) {
+  if (!track) {
     if (!trackComplete(n)) {
       log.warn "${trackName(n)}: not set up yet, it still needs ${whatIsMissing(n)}"
       return
     }
-    def created = addChildDevice("hubitat", dimmable ? "Virtual Dimmer" : "Virtual Switch", trackSwitchId(n),
-                                 [name: "Train Operations Track", label: trackName(n), isComponent: false])
-    if (phase(n) == "running") showOn(n)
-    else created.off()
-    log.info "${trackName(n)}: created its virtual switch"
+    try {
+      track = addChildDevice("trainops", "Train Operations Track", trackSwitchId(n),
+                             [name: "Train Operations Track", label: trackName(n), isComponent: false])
+    } catch (Exception e) {
+      atomicState.driverMissing = true
+      log.error "${trackName(n)}: could not create its virtual device. Is TrainOperationsTrackDriver.groovy " +
+                "installed under Drivers Code? ${e.message}"
+      return
+    }
+    log.info "${trackName(n)}: created its virtual device"
   }
   // Follow a rename of the track, but leave alone a label the owner has changed on the device itself.
   String before = saved(n, "label")
-  if (before && before != trackName(n) && trackSwitch(n).label == before) trackSwitch(n).setLabel(trackName(n))
+  if (before && before != trackName(n) && track.label == before) track.setLabel(trackName(n))
   save(n, "label", trackName(n))
   warnOfRemovedDevices(n)
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
-  subscribe(trackSwitch(n), "switch", "trackSwitchHandler")
-  if (hasLevel(trackSwitch(n))) {
-    subscribe(trackSwitch(n), "level", "trackLevelHandler")
-    showLevel(n)
-  }
+  devices(n).each { device -> subscribe(device, "switch", "deviceHandler") }
+  showTrack(n)
 }
 
 // Clicking Done while a track is mid-run must not restart it: it carries on, timed by the settings as they are now.
@@ -351,6 +389,7 @@ private void resumeAfterSave(int n) {
   } else {
     armPhaseTimer(n)
     if (current == "running") applyLevels(n)
+    showTrack(n)
   }
 }
 
@@ -386,46 +425,106 @@ def masterHandler(evt) {
   log.info "Master switch turned ${evt.value}"
   if (evt.value == "on") eachTrack("start") { n -> masterTurnedOn(n) }
   else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
+  // Even a track that did nothing may have a different time to show: with the master off, no schedule is coming.
+  eachTrack("show") { n -> showTrack(n) }
 }
 
-// Turning a track's virtual switch by hand is the manual override. The app turns it too, and always sets the phase
-// first, so a switch that already agrees with the phase was turned by the app and is ignored.
-def trackSwitchHandler(evt) {
-  Integer n = trackOf(evt)
+// --- Turned on or off by hand ----------------------------------------------------------------------------------
+
+// From the track's virtual device: a dashboard, a rule, a voice assistant.
+void trackOn(String deviceId) {
+  Integer n = trackOf(deviceId)
+  if (n != null) turnOnByHand(n, "turned on by hand")
+}
+
+void trackOff(String deviceId) {
+  Integer n = trackOf(deviceId)
+  if (n != null) turnOffByHand(n, "turned off by hand")
+}
+
+void trackSetLevel(String deviceId, level) {
+  Integer n = trackOf(deviceId)
   if (n == null) return
-  // An event can arrive after the switch has moved on again. Only where it is now counts.
-  if (trackSwitch(n).currentValue("switch", true) != evt.value) return
+  int wanted = withinPercent(level)
+  if (wanted == 0) {
+    // Zero is a way of saying off. It is not kept, or the next on would do nothing.
+    turnOffByHand(n, "level set to 0")
+    return
+  }
+  setTrackLevel(n, wanted)
+  if (phase(n) != "running") turnOnByHand(n, "level set by hand")
+}
+
+private Integer trackOf(String deviceId) {
+  return trackList().find { trackSwitchId(it) == deviceId }
+}
+
+// On by hand starts the track's on cycle (2026-12-14): its run time, its delay time, and round again.
+private void turnOnByHand(int n, String reason) {
+  if (phase(n) == "running") return
+  if (masterIsOn()) startRun(n, reason)
+  else log.info "${trackName(n)}: cannot be turned on while the master switch is off"
+}
+
+// Also calls off a run that is still to come, when the track is waiting out a delay.
+private void turnOffByHand(int n, String reason) {
+  if (phase(n) != "off") stopTrack(n, reason)
+}
+
+// The outlet, switch or relay itself changed. If that disagrees with the phase it was not this app's doing: the app
+// always changes the phase before it sends a command.
+def deviceHandler(evt) {
+  String id = evt.deviceId.toString()
+  Integer n = trackList().find { deviceIds(it).contains(id) }
+  if (n == null || !trackSwitch(n)) return
+  def device = devices(n).find { it.id.toString() == id }
+  // An event can arrive after the device has changed again. Only how it is now counts.
+  if (device.currentValue("switch", true) != evt.value) return
 
   boolean running = phase(n) == "running"
   if (evt.value == "on" && !running) {
+    // A report that was slow to arrive looks just like a hand on the switch, and must not start a train. If the
+    // device really is on, the minute check turns it off.
+    if (justCommanded(n, device)) return
     if (masterIsOn()) {
-      // Moving a dashboard slider turns the dimmer on too, and the two events come in either order. Take the level
-      // first, or the train would set off at the old one.
-      takeLevel(n)
-      startRun(n, "turned on by hand")
+      startRun(n, "${device.displayName} was turned on by hand")
     } else {
-      log.info "${trackName(n)}: cannot be turned on while the master switch is off"
-      trackSwitch(n).off()
+      log.info "${trackName(n)}: ${device.displayName} was turned on by hand with the master switch off, turning it off"
+      send(n, device, "off")
     }
   } else if (evt.value == "off" && running) {
-    stopTrack(n, "turned off by hand")
+    // Here a late report only needs looking at again, as stopping is the safe mistake to make.
+    if (justCommanded(n, device)) runIn(15, "deviceOffAgain", [overwrite: false, data: [track: n]])
+    else stopIfAllOff(n)
   }
 }
 
-// The track's level was moved on a dashboard, or by a rule or a voice assistant.
-def trackLevelHandler(evt) {
-  Integer n = trackOf(evt)
-  if (n != null) takeLevel(n)
+def deviceOffAgain(Map data) {
+  int n = data.track as Integer
+  if (!trackList().contains(n) || phase(n) != "running") return
+  if (!devices(n).any { justCommanded(n, it) }) stopIfAllOff(n)
 }
 
-private Integer trackOf(evt) {
-  return trackList().find { trackSwitch(it)?.id?.toString() == evt.deviceId?.toString() }
+// A track with several devices runs until the last of them is turned off.
+private void stopIfAllOff(int n) {
+  List expected = devices(n).findAll { !hasLevel(it) || levelFor(n, it) > 0 }
+  if (!expected || expected.any { it.currentValue("switch", true) == "on" }) return
+  stopTrack(n, "turned off by hand at the device")
 }
+
+private boolean justCommanded(int n, device) {
+  return now() - ((saved(n, "commandAt" + device.id) ?: 0) as Long) < 10000
+}
+
+// --- Timers -----------------------------------------------------------------------------------------------------
 
 // The second timer behind every off. Each track also has its own; if one of those is lost, this finds it.
 def everyMinute() {
   boolean masterOn = masterIsOn()
-  eachTrack("check") { n -> checkTrack(n, masterOn) }
+  eachTrack("check") { n ->
+    checkTrack(n, masterOn)
+    showTrack(n)
+  }
 }
 
 private void checkTrack(int n, boolean masterOn) {
@@ -503,6 +602,7 @@ private void beginTrack(int n, String reason) {
     setPhase(n, "delay")
     armPhaseTimer(n)
     turnOff(n)
+    showTrack(n)
     log.info "${trackName(n)}: waiting ${delay.intdiv(60)} minutes to start (${reason})"
   } else {
     // Off and Not Set are the same thing: only its virtual switch will run this track.
@@ -525,7 +625,7 @@ private void startRun(int n, String reason) {
   // The off is scheduled before the on is sent, so no failure between the two can leave a train with no off.
   armPhaseTimer(n)
   devices(n).each { device -> send(n, device, "on") }
-  showOn(n)
+  showTrack(n)
   log.info "${trackName(n)}: ON (${reason})"
 }
 
@@ -533,6 +633,7 @@ private void rest(int n) {
   setPhase(n, "resting")
   armPhaseTimer(n)
   turnOff(n)
+  showTrack(n)
   log.info "${trackName(n)}: OFF for ${restSeconds(n).intdiv(60)} minutes (run time is over)"
 }
 
@@ -540,6 +641,7 @@ private void stopTrack(int n, String reason) {
   boolean wasOff = phase(n) == "off"
   setPhase(n, "off")
   turnOff(n)
+  showTrack(n)
   if (wasOff) debug "${trackName(n)}: off (${reason})"
   else log.info "${trackName(n)}: OFF (${reason})"
 }
@@ -547,11 +649,10 @@ private void stopTrack(int n, String reason) {
 // Sent whatever the devices say their state is: a lost report is no reason to skip an off.
 private void turnOff(int n) {
   devices(n).each { device -> send(n, device, "off") }
-  trackSwitch(n)?.off()
 }
 
-// Z-Wave commands do get lost. Until a device reports off, keep telling it - which also means one turned on at the
-// wall goes off again within a minute. The way to run a track by hand is its virtual switch.
+// Z-Wave commands do get lost, so until a device reports off, keep telling it. One turned on by hand never gets this
+// far: it sends an event, and deviceHandler starts the track.
 private void repeatOff(int n) {
   if (phase(n) == "running") return
   List stillOn = devices(n).findAll { it.currentValue("switch") == "on" }
@@ -568,6 +669,7 @@ private void repeatOff(int n) {
 
 // One device failing must not keep the command from the rest of the track.
 private void send(int n, device, String command) {
+  save(n, "commandAt" + device.id, now())
   try {
     if (command == "on" && hasLevel(device)) {
       // Never on() for a dimmer: that brings back whatever level it last had. Setting a level turns it on by itself.
@@ -585,45 +687,208 @@ private void send(int n, device, String command) {
   }
 }
 
-// --- Levels from a dashboard ----------------------------------------------------------------------------------
+// --- What the track shows --------------------------------------------------------------------------------------
+
+private void showTrack(int n) {
+  def track = trackSwitch(n)
+  if (!track) return
+  // The hub drops an event that changes nothing, so this can be called freely.
+  track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
+  if (devices(n).any { hasLevel(it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
+  track.sendEvent(name: "tile", value: tileFrame(n))
+}
 
 // The track has one level and may have several dimmers. It shows the highest of them, and moving it sets them all.
 private int trackLevel(int n) {
   return devices(n).findAll { hasLevel(it) }.collect { levelFor(n, it) }.max() ?: 0
 }
 
-// Shown by an event, not with setLevel(): that command would also turn the virtual dimmer on, and so start the train.
-private void showLevel(int n) {
-  trackSwitch(n).sendEvent(name: "level", value: trackLevel(n), unit: "%")
-}
-
-// The same for on: a virtual dimmer may pick a level of its own when told to turn on, which would reach the train.
-private void showOn(int n) {
-  def track = trackSwitch(n)
-  if (track && hasLevel(track)) track.sendEvent(name: "switch", value: "on")
-  else track?.on()
-}
-
-private void takeLevel(int n) {
-  if (!hasLevel(trackSwitch(n)) || !devices(n).any { hasLevel(it) }) return
-  int level = (trackSwitch(n).currentValue("level", true) ?: 0) as Integer
-  // The same as the track's own level means the app put it there.
-  if (level == trackLevel(n)) return
-
-  if (level <= 0) {
-    // Zero is a way of saying off. It is not kept, or the next on would do nothing.
-    if (phase(n) == "running") stopTrack(n, "level set to 0")
-    showLevel(n)
-    return
-  }
-  devices(n).findAll { hasLevel(it) }.each { device ->
+private void setTrackLevel(int n, int level) {
+  List dimmers = devices(n).findAll { hasLevel(it) }
+  if (!dimmers) return
+  dimmers.each { device ->
     // Saved twice: the setting for the page to show, and liveLevel because a changed setting may not be readable until
     // the hub next runs the app.
     save(n, "liveLevel" + device.id, level)
     app.updateSetting(levelKey(n, device), [value: level, type: "number"])
     if (phase(n) == "running") send(n, device, "on")
   }
+  showTrack(n)
   log.info "${trackName(n)}: level set to ${level}%"
+}
+
+// When the track will next turn on or off, as [at: a moment, to: "On" or "Off"], or null if nothing is coming.
+private Map nextChange(int n) {
+  String current = phase(n)
+  Map window = setting(n, "scheduleEnable") ? currentWindow(n) : null
+  long at = phaseEnds(n)
+  if (current == "running") {
+    // Started by hand outside its schedule there is no window, and the run time alone ends it.
+    if (window && (window.end as Long) < at) at = window.end as Long
+    return [at: at, to: "Off"]
+  }
+  if (current != "off" && (!setting(n, "scheduleEnable") || (window && at < (window.end as Long)))) {
+    return [at: at, to: "On"]
+  }
+  Long next = nextScheduledStart(n)
+  return next == null ? null : [at: next, to: "On"]
+}
+
+private Long nextScheduledStart(int n) {
+  if (!setting(n, "scheduleEnable") || !masterIsOn()) return null
+  if (startStatus(n) != "On" && startStatus(n) != "Delay") return null
+  for (int day in 0..7) {
+    Map window = windowOn(n, day)
+    if (window && (window.begins as Long) > now()) {
+      return (window.begins as Long) + (startStatus(n) == "Delay" ? startDelaySeconds(n) * 1000 : 0)
+    }
+  }
+  return null
+}
+
+// --- The dashboard tile ---------------------------------------------------------------------------------------
+
+// An Attribute tile only shows things, so what it shows is a small page of the app's own, which can have a switch that
+// works and count the seconds by itself. Events once a second from 12 tracks would be a lot to ask of the hub.
+private String tileFrame(int n) {
+  String token = atomicState.accessToken
+  if (!token) return "Turn on OAuth for Train Operations in Apps Code"
+  // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
+  Map next = nextChange(n)
+  String version = (phase(n) + masterIsOn() + next?.at + next?.to).hashCode().toString()
+  return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/track/" + n + "?access_token=" +
+         token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+}
+
+// Asked for from the page and nowhere else: the hub saves the token in state, which must not be mixed with the
+// atomicState writes of a running track.
+private boolean haveAccessToken() {
+  if (atomicState.accessToken) return true
+  try {
+    createAccessToken()
+    return true
+  } catch (Exception e) {
+    debug "no access token, OAuth is not enabled: ${e.message}"
+    return false
+  }
+}
+
+private Integer requestedTrack() {
+  String n = params.n
+  return trackList().find { it.toString() == n && trackSwitch(it) }
+}
+
+private String tileJson(int n) {
+  Map next = nextChange(n)
+  // Time left rather than a time of day: the tablet's clock need not agree with the hub's.
+  Long left = next ? (next.at as Long) - now() : null
+  return groovy.json.JsonOutput.toJson([on: phase(n) == "running", master: masterIsOn(), left: left, to: next?.to])
+}
+
+def tileState() {
+  Integer n = requestedTrack()
+  if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
+  return render(status: 200, contentType: "application/json", data: tileJson(n))
+}
+
+def tileTurn() {
+  Integer n = requestedTrack()
+  if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
+  if (params.to == "on") turnOnByHand(n, "turned on from its dashboard tile")
+  else if (params.to == "off") turnOffByHand(n, "turned off from its dashboard tile")
+  return render(status: 200, contentType: "application/json", data: tileJson(n))
+}
+
+def tilePage() {
+  Integer n = requestedTrack()
+  if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
+  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)))
+}
+
+private String tileHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Track</title>
+<style>
+  html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+         font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+  #switch { position: relative; width: 84px; height: 42px; padding: 0; border: 2px solid #fff; border-radius: 23px;
+            background: #5f6368; cursor: pointer; transition: background .2s; box-sizing: content-box; }
+  #switch[aria-checked=true] { background: #2e9e4f; }
+  #switch:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
+  #switch:disabled { opacity: .6; }
+  #knob { position: absolute; top: 4px; left: 4px; width: 34px; height: 34px; border-radius: 50%; background: #fff;
+          transition: left .2s; }
+  #switch[aria-checked=true] #knob { left: 46px; }
+  #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
+          font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<button id="switch" type="button" role="switch" aria-checked="false" aria-label="Track"><span id="knob"></span></button>
+<div id="time"></div>
+<script>
+  var state = TRACK_STATE;
+  var received = Date.now();
+  var asked = Date.now();
+  var button = document.getElementById("switch");
+  var time = document.getElementById("time");
+
+  function two(number) { return (number < 10 ? "0" : "") + number; }
+
+  function clock(seconds) {
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor(seconds / 60) % 60;
+    return (hours ? hours + ":" + two(minutes) : minutes) + ":" + two(seconds % 60);
+  }
+
+  function secondsLeft() {
+    return Math.max(0, Math.ceil((state.left - (Date.now() - received)) / 1000));
+  }
+
+  function draw() {
+    button.setAttribute("aria-checked", state.on ? "true" : "false");
+    if (state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
+    else time.textContent = state.master ? (state.on ? "On" : "Off") : "Master is off";
+  }
+
+  function ask(path, method) {
+    asked = Date.now();
+    return fetch(location.pathname + path + location.search, { method: method, cache: "no-store" })
+      .then(function (reply) {
+        if (!reply.ok) throw new Error(reply.status);
+        return reply.json();
+      })
+      .then(function (answer) {
+        state = answer;
+        received = Date.now();
+        draw();
+      });
+  }
+
+  button.onclick = function () {
+    button.disabled = true;
+    ask("/turn/" + (state.on ? "off" : "on"), "POST")
+      .catch(function () { time.textContent = "No answer from the hub"; })
+      .then(function () { button.disabled = false; });
+  };
+
+  // The dashboard reloads this page when the track changes. Asking as well covers a change it did not hear about:
+  // every 5 seconds once the time is up, otherwise once a minute.
+  setInterval(function () {
+    if (button.disabled) return;
+    var wait = state.to && secondsLeft() === 0 ? 5000 : 60000;
+    if (!document.hidden && Date.now() - asked > wait) ask("/state", "GET").catch(function () {});
+    draw();
+  }, 1000);
+  draw();
+</script>
+</body>
+</html>'''
 }
 
 // --- Phases and their timing ----------------------------------------------------------------------------------
@@ -747,21 +1012,26 @@ private boolean allowedNow(int n) {
 
 // The window we are inside, or null. Yesterday's is looked at too, for one that runs past midnight.
 private Map currentWindow(int n) {
-  long longestSunWindow = 18 * 3600 * 1000
-  boolean usesSun = boundaryType(n, "start") != "time" || boundaryType(n, "end") != "time"
   for (int day in [0, -1]) {
-    Long begins = boundary(n, "start", day)
-    Long ends = boundary(n, "end", day)
-    if (begins == null || ends == null) return null
-    if (ends <= begins) ends = boundary(n, "end", day + 1)
-    // "5:30 pm to sunset" has nothing to run once sunset is before 5:30. Without this it would run until the next
-    // day's sunset.
-    boolean inverted = usesSun && (ends - begins) > longestSunWindow
-    if (!inverted && dayChosen(n, day) && now() >= begins && now() < ends) {
-      return [begins: begins, end: ends]
-    }
+    Map window = windowOn(n, day)
+    if (window && now() >= (window.begins as Long) && now() < (window.end as Long)) return window
   }
   return null
+}
+
+// The window that begins the given number of days from today, or null if there is none that day.
+private Map windowOn(int n, int day) {
+  if (!dayChosen(n, day)) return null
+  Long begins = boundary(n, "start", day)
+  Long ends = boundary(n, "end", day)
+  if (begins == null || ends == null) return null
+  if (ends <= begins) ends = boundary(n, "end", day + 1)
+  // "5:30 pm to sunset" has nothing to run once sunset is before 5:30. Without this it would run until the next day's
+  // sunset.
+  long longestSunWindow = 18 * 3600 * 1000
+  boolean usesSun = boundaryType(n, "start") != "time" || boundaryType(n, "end") != "time"
+  if (usesSun && (ends - begins) > longestSunWindow) return null
+  return [begins: begins, end: ends]
 }
 
 private Long boundary(int n, String which, int day) {
@@ -858,7 +1128,11 @@ private String levelKey(int n, device) {
 private int levelFor(int n, device) {
   def value = saved(n, "liveLevel" + device.id)
   if (value == null) value = settings[levelKey(n, device)]
-  int level = value == null ? 100 : value as Integer
+  return value == null ? 100 : withinPercent(value)
+}
+
+private int withinPercent(value) {
+  int level = value as Integer
   return level < 0 ? 0 : (level > 100 ? 100 : level)
 }
 
@@ -881,7 +1155,8 @@ private trackSwitch(int n) {
 private String statusLine(int n) {
   String until = new Date(phaseEnds(n)).format("EEE h:mm a", location.timeZone)
   String text = "Off"
-  if (!trackSwitch(n)) text = "Not saved yet"
+  if (!trackComplete(n)) text = "Cannot run, it still needs " + whatIsMissing(n)
+  else if (!trackSwitch(n)) text = "<b>No virtual device yet.</b> Click Done to create it. If this stays, look in Logs"
   switch (phase(n)) {
     case "delay":
       text = "Delayed, starts " + until
@@ -909,6 +1184,10 @@ private masterSwitch() {
 // A master switch that has been deleted reads as off: off is the safe answer when there is no answer.
 private boolean masterIsOn() {
   return masterSwitch()?.currentValue("switch", true) == "on"
+}
+
+private String masterName() {
+  return settings.masterName?.trim() ?: "Trains Master"
 }
 
 private String masterStatus() {

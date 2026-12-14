@@ -6,6 +6,9 @@ A Hubitat app, written in Groovy, that turns model trains on and off on a schedu
 
 Written 2026-12-14, and not yet compiled or run on a hub. Update this line once it has been.
 
+`TrainOperationsTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
+logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
+
 `TrainOperations.groovy` is the whole app: one page, a master virtual switch, and up to 12 tracks. It
 starts with track 1 and offers the next only when the last is complete. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
@@ -26,14 +29,19 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   changed).
 - **Delay time** in minutes off between runs; 0 means run once. Not the same as the start delay.
 - **Schedule**: a window between two of set time, sunset and sunrise, on chosen days.
-- **Track virtual switch**: shows whether the track is on, and is the manual override, from a
-  dashboard too. A track with a dimmer has a virtual dimmer instead, and its level sets all the
-  track's dimmers. Show its state with `sendEvent`, never `setLevel()`, which would start the train.
-  Devices found on while their track is off are turned off again within a minute.
+- **Track virtual device**: shows whether the track is on, and is the manual override, from a
+  dashboard too. Its level sets all the track's dimmers. Only `showTrack()` sets its state.
+- **On or off by hand** at the outlet itself is detected by `deviceHandler`. On starts the track's on
+  cycle, as it does from a dashboard; off stops it once all the track's devices are off. With the
+  master off, a device turned on is turned off again. Reports within 10 seconds of the app's own
+  command are not trusted to be a person.
+- **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
+  a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
+  countdown, "4:59 to Off". The browser counts the seconds; the hub sends an event only when the track
+  changes.
 
-Each track is a four-phase machine (off, delay, running, resting). Change the phase before touching a
-switch: the virtual switch's handler tells the app's own commands from the owner's by comparing the
-two. The app uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved
+Each track is a four-phase machine (off, delay, running, resting). Change the phase before commanding
+a device: `deviceHandler` tells the app's own commands from the owner's by comparing the two. The app uses `atomicState` only; do not add `state` beside it. Track 3's settings and saved
 values are all named `t3_...`; go through `setting()`, `saved()` and `save()`. Timers are shared
 handlers told apart by `data.track`, so they need `overwrite: false` and must tolerate firing late.
 

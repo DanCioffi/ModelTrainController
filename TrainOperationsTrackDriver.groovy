@@ -1,0 +1,30 @@
+/**
+ * Train Operations Track - the virtual device of one track, on a dashboard or in a rule. One driver serves every track.
+ *
+ * It decides nothing. Each command is passed to the Train Operations app, which runs the track and then reports what
+ * happened with sendEvent, so this never shows a track on that is not (2026-12-14).
+ *
+ * "tile" is what a dashboard's Attribute template shows: a working switch, with the time left underneath. It needed a
+ * driver of our own because the hub's Virtual Switch has no attribute to hold it.
+ */
+metadata {
+  definition(name: "Train Operations Track", namespace: "trainops", author: "Train Operations") {
+    capability "Actuator"
+    capability "Switch"
+    capability "SwitchLevel"
+
+    attribute "tile", "string"
+  }
+}
+
+def on() {
+  parent?.trackOn(device.deviceNetworkId)
+}
+
+def off() {
+  parent?.trackOff(device.deviceNetworkId)
+}
+
+def setLevel(level, duration = null) {
+  parent?.trackSetLevel(device.deviceNetworkId, level)
+}
