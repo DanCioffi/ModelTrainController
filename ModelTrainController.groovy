@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
- * Version 2.2.1, also in appVersion() below. The driver has its own number.
+ * Version 2.2.2, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -43,7 +43,7 @@ mappings {
 
 // The owner's numbering, begun at 2.1.5 (2026-12-15), the minor number raised for Contact Sensor. Shown in the page's title and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.1"
+  return "2.2.2"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -93,14 +93,6 @@ def mainPage() {
       }
     }
 
-    // A set of devices of its own, by the owner's choice (2026-12-15). Sensors only report, so the list need not be
-    // locked during a run as the one above is.
-    section("<b>Contact Sensors</b>") {
-      input(name: "allSensors", type: "capability.contactSensor", title: "Every Contact Sensor the Trains Use",
-            description: "A track with the Control Type Contact Sensor turns its device on when its sensor closes",
-            multiple: true, required: false, submitOnChange: true)
-    }
-
     section("<b>Tracks</b>") {
       tracks.each { n ->
         paragraph statusLine(n)
@@ -122,6 +114,14 @@ def mainPage() {
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
 
+    // A set of devices of its own, by the owner's choice (2026-12-15), below
+    // the tracks and above the dashboards. Sensors only report, so the list need not be
+    // locked during a run as the devices' list is.
+    section("<b>Contact Sensors</b>") {
+      input(name: "allSensors", type: "capability.contactSensor", title: "Every Contact Sensor the Trains Use",
+            description: "A track with the Control Type Contact Sensor turns its device on when its sensor closes",
+            multiple: true, required: false, submitOnChange: true)
+    }
     dashboardSection(tilesReady)
     section("<b>Safety</b>") {
       input(name: "maxHours", type: "number",
@@ -225,7 +225,7 @@ private void sensorInput(int n) {
     input(name: key(n, "sensor"), type: "enum", title: "Contact sensor", description: "Sensors used by another track are not listed",
           options: free, multiple: false, required: true, submitOnChange: true)
   } else {
-    paragraph "<b>No contact sensor is free for this track.</b> Add one under Contact Sensors above."
+    paragraph "<b>No contact sensor is free for this track.</b> Add one under Contact Sensors, below the tracks."
   }
 }
 
