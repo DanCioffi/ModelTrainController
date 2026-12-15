@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
- * Version 2.1.8, also in appVersion() below. The driver has its own number.
+ * Version 2.1.9, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -40,16 +40,16 @@ mappings {
   path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
 }
 
-// The owner's numbering, begun at 2.1.5 (2026-12-15). Shown at the foot of the page and logged on each save.
+// The owner's numbering, begun at 2.1.5 (2026-12-15). Shown in the page's title and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.1.8"
+  return "2.1.9"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
   boolean tilesReady = haveAccessToken()
-  dynamicPage(name: "mainPage", title: "Model Train Controller", install: true, uninstall: true) {
+  dynamicPage(name: "mainPage", title: "Model Train Controller ${appVersion()}".toString(), install: true, uninstall: true) {
     List tracks = trackList()
     int open = openTrack()
 
