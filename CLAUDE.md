@@ -165,9 +165,10 @@ There is no test suite and no `dotnet test` equivalent. The loop is: edit here, 
 Apps Code editor, save, then watch Logs while the schedule fires. When a change is hard to observe,
 shorten the interval temporarily rather than waiting for 7:00 pm.
 
-If this is ever published, it goes out through Hubitat Package Manager: a `packageManifest.json`
-beside the app pointing at raw GitHub URLs, and a matching `importUrl` in `definition()` so the hub
-can pull updates in place.
+It is published through Hubitat Package Manager (2026-12-15): `packageManifest.json` beside the app points at
+the raw GitHub URLs of the app and both drivers, and the app's `definition()` has a matching `importUrl`. Keep the
+manifest up to date with every change: its `version` is the app's, `dateReleased` the day, and `releaseNotes` says
+what changed, so HPM offers the update. Its `id` values must never change, or HPM sees a different package.
 
 ## Safety
 

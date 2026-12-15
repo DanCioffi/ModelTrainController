@@ -1,0 +1,36 @@
+{
+  "packageName": "Model Train Controller",
+  "author": "Dan Cioffi",
+  "version": "2.2.5",
+  "minimumHEVersion": "2.3.0",
+  "dateReleased": "2026-12-15",
+  "documentationLink": "https://github.com/DanCioffi/ModelTrainController",
+  "releaseNotes": "2.2.5: install through Hubitat Package Manager. 2.2.4: up to 200 tracks and sensors combined.",
+  "apps": [
+    {
+      "id": "06434959-9fc8-4307-bbed-bff912df3ac2",
+      "name": "Model Train Controller",
+      "namespace": "modelTrainController",
+      "location": "https://raw.githubusercontent.com/DanCioffi/ModelTrainController/main/ModelTrainController.groovy",
+      "required": true,
+      "primary": true,
+      "oauth": true
+    }
+  ],
+  "drivers": [
+    {
+      "id": "b3fcad4a-9ea7-4895-a39d-da40db605148",
+      "name": "Model Train Controller Track",
+      "namespace": "modelTrainController",
+      "location": "https://raw.githubusercontent.com/DanCioffi/ModelTrainController/main/ModelTrainControllerTrackDriver.groovy",
+      "required": true
+    },
+    {
+      "id": "19f52b06-7279-4508-9c6d-4f9d1f3fa218",
+      "name": "Model Train Controller Contact Sensor",
+      "namespace": "modelTrainController",
+      "location": "https://raw.githubusercontent.com/DanCioffi/ModelTrainController/main/ModelTrainControllerContactSensorDriver.groovy",
+      "required": true
+    }
+  ]
+}
