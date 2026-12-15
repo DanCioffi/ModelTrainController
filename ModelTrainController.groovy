@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
- * Version 2.1.9, also in appVersion() below. The driver has its own number.
+ * Version 2.2.0, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -40,9 +40,9 @@ mappings {
   path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
 }
 
-// The owner's numbering, begun at 2.1.5 (2026-12-15). Shown in the page's title and at its foot, and logged on each save.
+// The owner's numbering, begun at 2.1.5 (2026-12-15), the minor number raised for Contact Sensor. Shown in the page's title and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.1.9"
+  return "2.2.0"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -73,15 +73,20 @@ def mainPage() {
       }
     }
 
-    section("<b>Outlets, Switches, Motor Controllers, Dimmers and Relays</b>") {
+    section("<b>Outlets, Switches, Motor Controllers, Dimmers, Relays and Contact Sensors</b>") {
       // The app cannot turn off a device that is no longer selected, so the lists are locked while a track runs.
       if (tracks.any { phase(it) == "running" }) {
-        paragraph "In use: ${deviceNames(allDevices())}. Turn the master switch off to change this list."
+        paragraph "In use: ${deviceNames(allDevices() + allSensors())}. Turn the master switch off to change these lists."
       } else {
         input(name: "allDevices", type: "capability.switch",
               title: "Every Outlet, Switch, Motor Controller, Dimmer and Relay the Trains Use",
               description: "Choose them all here, then give each track its own below",
               multiple: true, required: true, submitOnChange: true)
+        // A picker of its own, as the one above lists only what can be switched (2026-12-15).
+        input(name: "allSensors", type: "capability.contactSensor",
+              title: "Every Contact Sensor the Trains Use",
+              description: "A track with the Control Type Contact Sensor shows one of these",
+              multiple: true, required: false, submitOnChange: true)
       }
       // submitOnChange saves it as soon as it is entered, without waiting for Done.
       input(name: "maxTracks", type: "number", title: "Maximum number of tracks (1 to 50)",
@@ -156,13 +161,24 @@ private void dashboardSection(boolean tilesReady) {
 private void trackSections(int n) {
   section("<b>Track ${n}: settings</b>") {
     input(name: key(n, "name"), type: "text", title: "Track name", required: true, submitOnChange: true)
+    // Before the device, as it decides which devices are offered. Locked during a run: made a Contact Sensor, a
+    // running track would no longer know the device it has to turn off.
+    if (phase(n) == "running") {
+      paragraph "Control Type: <b>${controlType(n)}</b>. Stop the track to change it."
+    } else {
+      input(name: key(n, "controlType"), type: "enum", title: "Control Type",
+            description: "Outlet, Switch and Relay turn on and off; Motor Controller and Dimmer can also be set to a " +
+                         "level; Contact Sensor only shows open or closed",
+            options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
+    }
+    String kind = isSensorTrack(n) ? "Contact Sensor" : "Outlet, Switch, Motor Controller, Dimmer or Relay"
     Map free = freeDevices(n)
     if (phase(n) == "running") {
       paragraph "Running now: ${deviceNames(devices(n))}. Stop the track to change its devices."
       input(name: "stop${n}".toString(), type: "button", title: "Stop this track")
     } else if (free) {
       // One device to a track (2026-12-15). A track saved with several keeps them all until one is chosen here.
-      input(name: key(n, "devices"), type: "enum", title: "Outlet, Switch, Motor Controller, Dimmer or Relay for this track",
+      input(name: key(n, "devices"), type: "enum", title: "${kind} for this track".toString(),
             description: "Devices already used by another track are not listed",
             options: free, multiple: false, required: true, submitOnChange: true)
       if (deviceIds(n).size() > 1) {
@@ -170,40 +186,21 @@ private void trackSections(int n) {
                   "only one. Choose the one to keep above; the others will then be free for other tracks."
       }
     } else {
-      paragraph "<b>No outlet, switch or relay is free for this track.</b> Add one to the list at the top of the page."
+      paragraph "<b>No ${kind} is free for this track.</b> Add one to the lists at the top of the page."
     }
     if (sharedWith(n)) {
       paragraph "<b>Not allowed:</b> a device here is also used by ${sharedWith(n).join(', ')}. " +
                 "Neither track will run until only one of them has it."
     }
 
-    input(name: key(n, "controlType"), type: "enum", title: "Control Type",
-          description: "Outlet, Switch and Relay turn on and off; Motor Controller and Dimmer can also be set to a level",
-          options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
-    if (hasLevels(n) && devices(n).any { !hasLevel(it) }) {
-      paragraph "These can only be turned on and off, so they have no level: " +
-                "${deviceNames(devices(n).findAll { !hasLevel(it) })}."
-    }
-    devices(n).findAll { usesLevel(n, it) }.each { device ->
-      input(name: levelKey(n, device), type: "number", title: "Level for ${device.displayName} (0 to 100%)",
-            description: "The level it is turned on at; 0 keeps it off",
-            defaultValue: 100, range: "0..100", required: true)
-    }
-    if (devices(n)) {
-      paragraph "Virtual device: <b>${virtualName(n)}</b>. On a dashboard, use the template " +
-                "<b>${hasLevels(n) ? 'Dimmer' : 'Switch'}</b>, or <b>Attribute</b> with the attribute " +
-                "<b>tile</b> for the switch with a countdown."
-    }
-
-    input(name: key(n, "perpetual"), type: "bool",
-          title: "Perpetual: start at once and run whenever the master switch is on, with no delays",
-          defaultValue: false, submitOnChange: true)
-    if (perpetual(n)) {
-      if (!settings.masterTimes) {
-        paragraph "The master switch has no end time, so this track runs until somebody turns it or the master off."
+    if (isSensorTrack(n)) {
+      // Only shown, by the owner's choice (2026-12-15): it turns nothing on or off, so it has no timing.
+      if (sensor(n)) {
+        paragraph "Virtual device: <b>${virtualName(n)}</b>. It shows whether ${sensor(n).displayName} is open or " +
+                  "closed. On a dashboard, use the template <b>Contact</b>."
       }
     } else {
-      timingInputs(n)
+      trackControls(n)
     }
 
     input(name: "close${n}".toString(), type: "button", title: "Close track ${n}")
@@ -214,6 +211,35 @@ private void trackSections(int n) {
     } else {
       input(name: "remove${n}".toString(), type: "button", title: "Remove track ${n}")
     }
+  }
+}
+
+// Levels and timing, for a track that turns its device on and off.
+private void trackControls(int n) {
+  if (hasLevels(n) && devices(n).any { !hasLevel(it) }) {
+    paragraph "These can only be turned on and off, so they have no level: " +
+              "${deviceNames(devices(n).findAll { !hasLevel(it) })}."
+  }
+  devices(n).findAll { usesLevel(n, it) }.each { device ->
+    input(name: levelKey(n, device), type: "number", title: "Level for ${device.displayName} (0 to 100%)",
+          description: "The level it is turned on at; 0 keeps it off",
+          defaultValue: 100, range: "0..100", required: true)
+  }
+  if (devices(n)) {
+    paragraph "Virtual device: <b>${virtualName(n)}</b>. On a dashboard, use the template " +
+              "<b>${hasLevels(n) ? 'Dimmer' : 'Switch'}</b>, or <b>Attribute</b> with the attribute " +
+              "<b>tile</b> for the switch with a countdown."
+  }
+
+  input(name: key(n, "perpetual"), type: "bool",
+        title: "Perpetual: start at once and run whenever the master switch is on, with no delays",
+        defaultValue: false, submitOnChange: true)
+  if (perpetual(n)) {
+    if (!settings.masterTimes) {
+      paragraph "The master switch has no end time, so this track runs until somebody turns it or the master off."
+    }
+  } else {
+    timingInputs(n)
   }
 }
 
@@ -342,7 +368,7 @@ private boolean trackComplete(int n) {
 private String whatIsMissing(int n) {
   List missing = []
   if (!setting(n, "name")) missing << "a name"
-  if (!devices(n)) missing << "an outlet, switch or relay"
+  if (!deviceIds(n)) missing << (isSensorTrack(n) ? "a contact sensor" : "an outlet, switch, motor controller, dimmer or relay")
   if (sharedWith(n)) missing << "a device that ${sharedWith(n).join(', ')} does not use"
   if (hasSchedule(n)) {
     if (boundaryType(n, "start") == "time" && !setting(n, "startTime")) missing << "a time to begin"
@@ -355,7 +381,7 @@ private String whatIsMissing(int n) {
 // every device once and the tracks share them out from here (2026-12-14: "Do not allow them to be duplicated").
 private Map freeDevices(int n) {
   List taken = trackList().findAll { it != n }.collectMany { deviceIds(it) }
-  return allDevices().findAll { !taken.contains(it.id.toString()) }
+  return (isSensorTrack(n) ? allSensors() : allDevices()).findAll { !taken.contains(it.id.toString()) }
                      .collectEntries { [(it.id.toString()): it.displayName] }
 }
 
@@ -473,7 +499,7 @@ private void setUpTrack(int n) {
   // Follow a change of device or control type. This first left alone a label that no longer matched the last name
   // given, and so did nothing for the owner's existing devices when Outlet was added (2026-12-14). A name changed here
   // now always wins. A label edited on the device's own page lasts until then, as nothing changed means no rename.
-  if (devices(n)) {
+  if (deviceIds(n)) {
     String before = saved(n, "label")
     String label = track.label
     // The earlier rule had already recorded names it did not give, so each track is put right once whatever the record.
@@ -491,6 +517,7 @@ private void setUpTrack(int n) {
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
   devices(n).each { device -> subscribe(device, "switch", "deviceHandler") }
+  if (sensor(n)) subscribe(sensor(n), "contact", "sensorHandler")
   showTrack(n)
 }
 
@@ -630,6 +657,13 @@ def deviceHandler(evt) {
     if (justCommanded(n, device)) runIn(15, "deviceOffAgain", [overwrite: false, data: [track: n]])
     else stopIfAllOff(n)
   }
+}
+
+def sensorHandler(evt) {
+  Integer n = trackList().find { sensor(it)?.id?.toString() == evt.deviceId.toString() }
+  if (n == null) return
+  log.info "${trackName(n)}: ${evt.displayName} is ${evt.value}"
+  showTrack(n)
 }
 
 def deviceOffAgain(Map data) {
@@ -775,6 +809,11 @@ private void beginTrack(int n, String reason) {
 }
 
 private void startRun(int n, String reason) {
+  if (isSensorTrack(n)) {
+    log.info "${trackName(n)}: not turned on, it only shows its contact sensor"
+    showTrack(n)
+    return
+  }
   // The master may have gone off while this was on its way.
   if (!masterIsOn()) {
     shutDown(n, "master switch is off")
@@ -860,7 +899,13 @@ private void showTrack(int n) {
   // The hub drops an event that changes nothing, so this can be called freely.
   track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
   if (devices(n).any { usesLevel(n, it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
-  track.sendEvent(name: "tile", value: tileFrame(n))
+  if (isSensorTrack(n)) {
+    String contact = sensor(n)?.currentValue("contact")
+    if (contact) track.sendEvent(name: "contact", value: contact)
+    track.sendEvent(name: "tile", value: "<div style='text-align:center'>" + sensorState(n) + "</div>")
+  } else {
+    track.sendEvent(name: "tile", value: tileFrame(n))
+  }
 }
 
 // The track has one level and may have several dimmers. It shows the highest of them, and moving it sets them all.
@@ -1153,6 +1198,10 @@ private List wantedTiles() {
   if (masterSwitch()) wanted << [device: masterSwitch().id.toString(), template: "switches"]
   trackList().findAll { trackSwitch(it) }.each { n ->
     String id = trackSwitch(n).id.toString()
+    if (isSensorTrack(n)) {
+      wanted << [device: id, template: "contact"]
+      return
+    }
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
     if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
   }
@@ -1690,17 +1739,18 @@ private String startStatus(int n) {
 // On and Delay both start the track after its Start Delay, every track having one so that they can be staggered
 // (2026-12-14). Off and Not Set leave it to be turned on by hand.
 private boolean startsItself(int n) {
+  if (isSensorTrack(n)) return false
   return perpetual(n) || startStatus(n) == "On" || startStatus(n) == "Delay"
 }
 
 // For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
 // schedule, and the owner chose for it to have no longest run either.
 private boolean perpetual(int n) {
-  return setting(n, "perpetual") == true
+  return !isSensorTrack(n) && setting(n, "perpetual") == true
 }
 
 private boolean hasSchedule(int n) {
-  return !perpetual(n) && setting(n, "scheduleEnable") == true
+  return !perpetual(n) && !isSensorTrack(n) && setting(n, "scheduleEnable") == true
 }
 
 // A device removed from the hub is a normal thing to find here, not an error. The app's own virtual switches are left
@@ -1711,9 +1761,33 @@ private List allDevices() {
 }
 
 // The track's setting holds ids; the devices themselves come from the list at the top of the page.
+// What the track turns on and off. A contact sensor track has none: its device is sensor(n), and is never commanded.
 private List devices(int n) {
-  List ids = [setting(n, "devices") ?: []].flatten().collect { it.toString() }
-  return allDevices().findAll { ids.contains(it.id.toString()) }
+  if (isSensorTrack(n)) return []
+  return allDevices().findAll { chosenIds(n).contains(it.id.toString()) }
+}
+
+private sensor(int n) {
+  if (!isSensorTrack(n)) return null
+  return allSensors().find { chosenIds(n).contains(it.id.toString()) }
+}
+
+private List chosenIds(int n) {
+  return [setting(n, "devices") ?: []].flatten().collect { it.toString() }
+}
+
+private List allSensors() {
+  List own = getChildDevices().collect { it.id.toString() }
+  return (settings.allSensors ?: []).findAll { it != null && !own.contains(it.id.toString()) }
+}
+
+private boolean isSensorTrack(int n) {
+  return controlType(n) == "Contact Sensor"
+}
+
+private String sensorState(int n) {
+  String value = sensor(n)?.currentValue("contact")
+  return value ? value.capitalize() : "Unknown"
 }
 
 // Asked of the command rather than the model, so the Zooz ZEN56 RGBW dimmer (2026-12-14) counts whichever driver it is
@@ -1723,7 +1797,7 @@ private boolean hasLevel(device) {
 }
 
 private List controlTypes() {
-  return ["Outlet", "Switch", "Motor Controller", "Dimmer", "Relay"]
+  return ["Outlet", "Switch", "Motor Controller", "Dimmer", "Relay", "Contact Sensor"]
 }
 
 // Outlet (2026-12-14) and Relay (2026-12-15) were added for the names they give the virtual device. Both work as Switch
@@ -1768,7 +1842,7 @@ private int withinPercent(value) {
 }
 
 private List deviceIds(int n) {
-  return devices(n).collect { it.id.toString() }
+  return (devices(n) + [sensor(n)]).findAll { it != null }.collect { it.id.toString() }
 }
 
 private String deviceNames(List list) {
@@ -1796,6 +1870,9 @@ private String cycleText(int n) {
 }
 
 private String statusLine(int n) {
+  if (isSensorTrack(n) && trackComplete(n) && trackSwitch(n)) {
+    return n + ". " + trackName(n) + ": " + (sensor(n)?.displayName ?: "Contact sensor") + " is " + sensorState(n).toLowerCase()
+  }
   String until = new Date(phaseEnds(n)).format("EEE h:mm a", location.timeZone)
   String text = "Off" + (saved(n, "offReason") ? " (" + saved(n, "offReason") + ")" : "") + ". " + cycleText(n)
   if (!trackComplete(n)) text = "Cannot run, it still needs " + whatIsMissing(n)
