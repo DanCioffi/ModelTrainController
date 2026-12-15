@@ -1,9 +1,9 @@
 /**
- * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
+ * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.3, also in appVersion() below. The driver has its own number.
+ * Version 2.2.4, also in appVersion() below. The driver has its own number.
  *
- * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
+ * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
  * and the atomicState values t3_phase, t3_phaseStarted are all track 3's.
  *
@@ -43,7 +43,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.3"
+  return "2.2.4"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -85,12 +85,6 @@ def mainPage() {
               description: "Choose them all here, then give each track its own below",
               multiple: true, required: true, submitOnChange: true)
       }
-      // submitOnChange saves it as soon as it is entered, without waiting for Done.
-      input(name: "maxTracks", type: "number", title: "Maximum number of tracks (1 to 50)",
-            defaultValue: 12, range: "1..50", required: true, submitOnChange: true)
-      if (tracks.size() > maxTracks()) {
-        paragraph "You already have ${tracks.size()} tracks. They all keep working, but no more can be added."
-      }
     }
 
     section("<b>Tracks</b>") {
@@ -106,10 +100,10 @@ def mainPage() {
       Integer unfinished = tracks.find { !trackComplete(it) }
       if (unfinished != null) {
         paragraph "To add another track, first finish track ${unfinished}: ${whatIsMissing(unfinished)}."
-      } else if (tracks.size() < maxTracks()) {
-        input(name: "add", type: "button", title: "Add another track (${tracks.size()} of ${maxTracks()} used)")
+      } else if (roomForMore()) {
+        input(name: "add", type: "button", title: "Add another track")
       } else {
-        paragraph "All ${maxTracks()} tracks are in use. To add more, raise the maximum number of tracks above."
+        paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
@@ -139,10 +133,10 @@ def mainPage() {
       Integer unfinishedSensor = sensorsHere.find { !sensorComplete(it) }
       if (unfinishedSensor != null) {
         paragraph "To add another sensor, first finish sensor #${unfinishedSensor}: ${sensorMissing(unfinishedSensor)}."
-      } else if (sensorsHere.size() < maxTracks()) {
-        input(name: "sadd", type: "button", title: "Add a sensor (${sensorsHere.size()} of ${maxTracks()} used)")
+      } else if (roomForMore()) {
+        input(name: "sadd", type: "button", title: "Add a sensor")
       } else {
-        paragraph "All ${maxTracks()} sensors are in use. To add more, raise the maximum number of tracks above."
+        paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
     }
     dashboardSection(tilesReady)
@@ -333,10 +327,14 @@ def appButtonHandler(String button) {
 
 // --- The list of tracks ---------------------------------------------------------------------------------------
 
-// The owner's to set (2026-12-14), 12 until they do. Lowering it never removes a track, it only stops more being added.
-private int maxTracks() {
-  int most = (settings.maxTracks ?: 12) as Integer
-  return most < 1 ? 1 : (most > 50 ? 50 : most)
+// Tracks and sensors together, fixed here (2026-12-15: "Set the maximum for both combined to 200 in the app code").
+// It replaced a maximum set on the page; the page now only lists the numbers in use.
+private int mostInAll() {
+  return 200
+}
+
+private boolean roomForMore() {
+  return trackList().size() + sensorList().size() < mostInAll()
 }
 
 // The numbers in use, lowest first. A new app starts with track 1, waiting to be filled in.
@@ -352,9 +350,9 @@ private int openTrack() {
 
 private void addTrack() {
   List tracks = trackList()
-  if (tracks.size() >= maxTracks() || tracks.any { !trackComplete(it) }) return
+  if (!roomForMore() || tracks.any { !trackComplete(it) }) return
   // The lowest free number, so one left by a removed track is used again.
-  Integer n = (1..maxTracks()).find { !tracks.contains(it) }
+  Integer n = (1..mostInAll()).find { !tracks.contains(it) }
   atomicState.tracks = tracks + [n]
   atomicState.openTrack = n
 }
@@ -1958,8 +1956,8 @@ private void sensorButton(String button) {
 
 private void addSensor() {
   List list = sensorList()
-  if (list.size() >= maxTracks() || list.any { !sensorComplete(it) }) return
-  Integer c = (1..maxTracks()).find { !list.contains(it) }
+  if (!roomForMore() || list.any { !sensorComplete(it) }) return
+  Integer c = (1..mostInAll()).find { !list.contains(it) }
   atomicState.sensors = list + [c]
   atomicState.openSensor = c
 }

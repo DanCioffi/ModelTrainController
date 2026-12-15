@@ -26,7 +26,7 @@ either once the app is in use: it would cut the virtual devices and dashboard ti
 The GitHub repository is DanCioffi/ModelTrainController. The folder on the owner's PC is still called
 TrainOperations, the app's first name.
 
-`ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
+to 200 tracks and sensors combined, fixed in `mostInAll()` (2026-12-15; the page no longer sets a maximum). It
 to a maximum set on the page (12 unless changed, 50 at most). It
 starts with track 1 and offers the next only when the last is complete. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
