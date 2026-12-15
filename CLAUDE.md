@@ -90,8 +90,13 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
-way. Keep it to these rules: only ever add, never write a device list or layout that was not first read
+way. Keep it to these rules: only ever add, except that the tiles of the app's own deleted virtual devices are
+taken off every dashboard (2026-12-15); never write a device list or layout that was not first read
 successfully, save a copy in File Manager before the first change, and let no failure reach the trains.
+
+- **Removing** (2026-12-15): each track and sensor has Remove, and the page has Remove all tracks, Remove all
+  sensors and Delete everything (tracks, sensors, every virtual device of the app, the master included), each
+  confirmed by a second click. All take the deleted devices' tiles off the dashboards, through `removeTiles()`.
 
 Each track is a four-phase machine (off, delay, running, resting). Change the phase before commanding
 a device: `deviceHandler` tells the app's own commands from the owner's by comparing the two. The app
