@@ -8,16 +8,18 @@ Written 2026-12-14 and running on the owner's hub the same day, with the tracks'
 created and working. Not yet confirmed there: schedules, the countdown tile, detection of devices
 turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
 
-The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. The
-driver has its own, 1.4 to begin with, in its header.
+The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
+driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0.
 
-The owner's rule (2026-12-15): each time a change the owner asks for alters one of the two Groovy files, add 1
+The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
 minor number to go up instead, the last part starts again at 0: 2.1.9 became 2.2.0. Once per request, not per edit,
 and only for a file that changed.
 
-`ModelTrainControllerTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
-logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
+`ModelTrainControllerTrackDriver.groovy` is the driver behind every track's virtual device, and
+`ModelTrainControllerContactSensorDriver.groovy` behind a contact sensor track's (the owner preferred one of its own,
+2026-12-15). They hold no logic: commands go to the app, and the app sets the device's state. Both go in Drivers
+Code. A track whose Control Type changes to or from Contact Sensor gets a new virtual device.
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
@@ -41,8 +43,11 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
   other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15).
 - **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer, Relay or
-  Contact Sensor. A Contact Sensor track (2026-12-15) only shows its sensor, chosen from a picker of its own,
-  as open or closed on its virtual device: it is never run, and has no level or timing.
+  Contact Sensor. A Contact Sensor track (2026-12-15) has a sensor, from the Contact Sensors section of the
+  page, and a device from the app's list. When the sensor closes, with the master on, the device runs for the
+  track's Running Time (minutes, and seconds if wanted) through the same running phase as any track, so the
+  same offs protect it; closing again starts the time over. It has no start status, schedule or delay time,
+  and the master turning on does not start it. One sensor only for now: what a second does is undecided.
   Outlet and Relay work as Switch does, and only name the virtual device differently. Motor Controller (first
   called Motor Control, which is still read as it) and Dimmer behave alike:
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
@@ -50,8 +55,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Virtual device names** are "Virtual " + control type + " - " + the track's name, the owner's
   pattern (the real device's name until 2026-12-15), and follow a change of either. A label edited on the device's own page lasts until one of
   those changes. The
-  device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
-  control type: do not add a driver per type.
+  device name is kept the same as the label. The type is Model Train Controller Track for every control type
+  but Contact Sensor: do not add a driver per type.
 - **Start status**: On, Delay, Off, or Not Set (same as Off). It applies when the master is turned on
   or, for a track with a schedule, when the schedule's window begins.
 - **Start Delay** in minutes, on every track: how long after that moment a track set to On or Delay
@@ -75,8 +80,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
-  `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, and Dimmer as well
-  for a track with a level. A marked block in the dashboard's custom CSS wraps long names on those tiles,
+  `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, Dimmer as well
+  for a track with a level, and Contact as well for a contact sensor track. A marked block in the dashboard's custom CSS wraps long names on those tiles,
   by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
