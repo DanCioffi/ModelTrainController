@@ -44,8 +44,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   called Motor Control, which is still read as it) and Dimmer behave alike:
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
   100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
-- **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
-  pattern, and follow a change of either. A label edited on the device's own page lasts until one of
+- **Virtual device names** are "Virtual " + control type + " - " + the track's name, the owner's
+  pattern (the real device's name until 2026-12-15), and follow a change of either. A label edited on the device's own page lasts until one of
   those changes. The
   device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
   control type: do not add a driver per type.
