@@ -8,6 +8,13 @@ Written 2026-12-14 and running on the owner's hub the same day, with the tracks'
 created and working. Not yet confirmed there: schedules, the countdown tile, detection of devices
 turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
 
+The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. The
+driver has its own, 1.4 to begin with, in its header.
+
+The owner's rule (2026-12-15): each time a change the owner asks for alters one of the two Groovy files, add 1
+to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. Once per request, not per edit,
+and only for a file that changed.
+
 `ModelTrainControllerTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
 logic: commands go to the app, and the app sets the device's state. It goes in Drivers Code.
 
@@ -37,7 +44,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
   100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
 - **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
-  pattern, and follow a change of either unless the label was edited on the device's own page. The
+  pattern, and follow a change of either. A label edited on the device's own page lasts until one of
+  those changes. The
   device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
   control type: do not add a driver per type.
 - **Start status**: On, Delay, Off, or Not Set (same as Off). It applies when the master is turned on
