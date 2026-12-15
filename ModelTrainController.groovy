@@ -55,7 +55,7 @@ def mainPage() {
 
     section("<b>Master switch</b>") {
       input(name: "masterName", type: "text", title: "Name of the master switch",
-            description: "Shown on dashboards and in the device list", defaultValue: "Trains Master", required: true)
+            description: "Shown on dashboards and in the device list", defaultValue: defaultMasterName(), required: true)
       paragraph "${masterName()}: <b>${masterStatus()}</b>"
       input(name: "masterTimes", type: "bool", title: "Turn the master switch on and off at set times every day",
             defaultValue: false, submitOnChange: true)
@@ -374,7 +374,7 @@ def initialize() {
     log.info "Created the master switch, ${masterName()}"
   }
   // Only when the name here has changed, so a label given on the device's own page is not undone by every Done.
-  String before = atomicState.masterLabel ?: "Trains Master"
+  String before = atomicState.masterLabel ?: masterName()
   String label = masterSwitch().label
   if (before != masterName()) {
     label = masterName()
@@ -1798,7 +1798,12 @@ private boolean masterIsOn() {
 }
 
 private String masterName() {
-  return settings.masterName?.trim() ?: "Trains Master"
+  return settings.masterName?.trim() ?: defaultMasterName()
+}
+
+// The owner's choice for a new install (2026-12-14). One already installed keeps the name it was given.
+private String defaultMasterName() {
+  return "Virtual - Trains Master Switch"
 }
 
 private String masterStatus() {
