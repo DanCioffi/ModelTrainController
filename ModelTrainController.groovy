@@ -163,9 +163,9 @@ private void trackSections(int n) {
     }
 
     input(name: key(n, "controlType"), type: "enum", title: "Control Type",
-          description: "Switch turns on and off; Motor Control and Dimmer can also be set to a level",
+          description: "Switch and Outlet turn on and off; Motor Control and Dimmer can also be set to a level",
           options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
-    if (controlType(n) != "Switch" && devices(n).any { !hasLevel(it) }) {
+    if (hasLevels(n) && devices(n).any { !hasLevel(it) }) {
       paragraph "These can only be turned on and off, so they have no level: " +
                 "${deviceNames(devices(n).findAll { !hasLevel(it) })}."
     }
@@ -176,7 +176,7 @@ private void trackSections(int n) {
     }
     if (devices(n)) {
       paragraph "Virtual device: <b>${virtualName(n)}</b>. On a dashboard, use the template " +
-                "<b>${controlType(n) == 'Switch' ? 'Switch' : 'Dimmer'}</b>, or <b>Attribute</b> with the attribute " +
+                "<b>${hasLevels(n) ? 'Dimmer' : 'Switch'}</b>, or <b>Attribute</b> with the attribute " +
                 "<b>tile</b> for the switch with a countdown."
     }
 
@@ -1131,7 +1131,7 @@ private List wantedTiles() {
   trackList().findAll { trackSwitch(it) }.each { n ->
     String id = trackSwitch(n).id.toString()
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
-    if (controlType(n) != "Switch") wanted << [device: id, template: "dimmer"]
+    if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
   }
   return wanted
 }
@@ -1700,7 +1700,12 @@ private boolean hasLevel(device) {
 }
 
 private List controlTypes() {
-  return ["Switch", "Motor Control", "Dimmer"]
+  return ["Switch", "Outlet", "Motor Control", "Dimmer"]
+}
+
+// Outlet was added for the name it gives the virtual device (2026-12-14). It works as Switch does.
+private boolean hasLevels(int n) {
+  return controlType(n) in ["Motor Control", "Dimmer"]
 }
 
 // Switch unless the owner says otherwise. A track with a dimmer from before there was a choice (2026-12-14) counts as
@@ -1712,7 +1717,7 @@ private String controlType(int n) {
 }
 
 private boolean usesLevel(int n, device) {
-  return controlType(n) != "Switch" && hasLevel(device)
+  return hasLevels(n) && hasLevel(device)
 }
 
 // The owner's pattern: "Virtual Switch - Christmas - Christmas Train", the last part being the device's own name.
