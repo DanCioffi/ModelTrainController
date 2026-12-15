@@ -38,9 +38,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
-  other track has. A device never belongs to two tracks.
-- **Control Type**, per track: Switch (the default), Outlet, Motor Control or Dimmer. Outlet works as
-  Switch does, and only names the virtual device differently. The last two behave alike:
+  other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15).
+- **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer or Relay.
+  Outlet and Relay work as Switch does, and only name the virtual device differently. Motor Controller (first
+  called Motor Control, which is still read as it) and Dimmer behave alike:
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
   100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
 - **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
