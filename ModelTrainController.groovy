@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
- * Version 2.2.2, also in appVersion() below. The driver has its own number.
+ * Version 2.2.3, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -12,8 +12,7 @@
  *   delay    - waiting out the start delay
  *   running  - the devices are on; the only phase in which they are
  *   resting  - between runs, waiting to run again
- * Each track has a virtual device, from ModelTrainControllerTrackDriver.groovy (a contact sensor track's from
- * ModelTrainControllerContactSensorDriver.groovy), which is on in "running" and off in the other
+ * Each track has a virtual device, from ModelTrainControllerTrackDriver.groovy, which is on in "running" and off in the other
  * three. It passes its commands to trackOn, trackOff and trackSetLevel here, and showTrack is all that sets its state.
  *
  * Everything saved goes in atomicState, never state: timers can overlap, and the two share one store, so a late save
@@ -41,9 +40,10 @@ mappings {
   path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
 }
 
-// The owner's numbering, begun at 2.1.5 (2026-12-15), the minor number raised for Contact Sensor. Shown in the page's title and at its foot, and logged on each save.
+// The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
+// and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.2"
+  return "2.2.3"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -56,8 +56,8 @@ def mainPage() {
 
     if (atomicState.driverMissing) {
       section {
-        paragraph "<b>The tracks cannot run yet.</b> Add ModelTrainControllerTrackDriver.groovy and, for contact sensor " +
-                  "tracks, ModelTrainControllerContactSensorDriver.groovy under Drivers Code on the hub, then come back " +
+        paragraph "<b>The tracks cannot run yet.</b> Add ModelTrainControllerTrackDriver.groovy and, for the " +
+                  "sensors, ModelTrainControllerContactSensorDriver.groovy under Drivers Code on the hub, then come back " +
                   "here and click Done."
       }
     }
@@ -114,13 +114,36 @@ def mainPage() {
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
     }
 
-    // A set of devices of its own, by the owner's choice (2026-12-15), below
-    // the tracks and above the dashboards. Sensors only report, so the list need not be
-    // locked during a run as the devices' list is.
-    section("<b>Contact Sensors</b>") {
+    // A set of devices of their own, by the owner's choice (2026-12-15), below the tracks and above the dashboards.
+    // Relays are listed as well, as a relay can be wired to report a train as a contact does. Sensors only report, so
+    // the lists need not be locked during a run as the devices' list is.
+    section("<b>Contact Sensors and Relays</b>") {
       input(name: "allSensors", type: "capability.contactSensor", title: "Every Contact Sensor the Trains Use",
-            description: "A track with the Control Type Contact Sensor turns its device on when its sensor closes",
-            multiple: true, required: false, submitOnChange: true)
+            description: "Closing is what triggers a sensor", multiple: true, required: false, submitOnChange: true)
+      input(name: "allSensorRelays", type: "capability.switch", title: "Every Relay Used as a Sensor",
+            description: "Turning on is what triggers a relay", multiple: true, required: false, submitOnChange: true)
+    }
+
+    // Laid out as the tracks are, one open at a time (2026-12-15).
+    List sensorsHere = sensorList()
+    int openOne = openSensor()
+    section("<b>Sensors</b>") {
+      if (!sensorsHere) paragraph "No sensors yet."
+      sensorsHere.each { c ->
+        paragraph sensorStatus(c)
+        if (c != openOne) input(name: "sedit${c}".toString(), type: "button", title: "Edit ${sensorTitle(c)}")
+      }
+    }
+    if (openOne > 0) sensorSections(openOne)
+    section {
+      Integer unfinishedSensor = sensorsHere.find { !sensorComplete(it) }
+      if (unfinishedSensor != null) {
+        paragraph "To add another sensor, first finish sensor #${unfinishedSensor}: ${sensorMissing(unfinishedSensor)}."
+      } else if (sensorsHere.size() < maxTracks()) {
+        input(name: "sadd", type: "button", title: "Add a sensor (${sensorsHere.size()} of ${maxTracks()} used)")
+      } else {
+        paragraph "All ${maxTracks()} sensors are in use. To add more, raise the maximum number of tracks above."
+      }
     }
     dashboardSection(tilesReady)
     section("<b>Safety</b>") {
@@ -164,19 +187,16 @@ private void dashboardSection(boolean tilesReady) {
 }
 
 private void trackSections(int n) {
-  section("<b>Track ${n}: settings</b>") {
+  section("<b>Track or Device #${n}</b>") {
     input(name: key(n, "name"), type: "text", title: "Track name", required: true, submitOnChange: true)
-    // Before the device, as it decides which devices are offered. Locked during a run: made a Contact Sensor, a
-    // running track would no longer know the device it has to turn off.
+    // Locked during a run, as it decides how the running device is turned off.
     if (phase(n) == "running") {
       paragraph "Control Type: <b>${controlType(n)}</b>. Stop the track to change it."
     } else {
       input(name: key(n, "controlType"), type: "enum", title: "Control Type",
-            description: "Outlet, Switch and Relay turn on and off; Motor Controller and Dimmer can also be set to a " +
-                         "level; Contact Sensor turns a device on for a set time when the sensor closes",
+            description: "Outlet, Switch and Relay turn on and off; Motor Controller and Dimmer can also be set to a level",
             options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
     }
-    if (isSensorTrack(n) && phase(n) != "running") sensorInput(n)
     String kind = "Outlet, Switch, Motor Controller, Dimmer or Relay"
     Map free = freeDevices(n)
     if (phase(n) == "running") {
@@ -185,7 +205,7 @@ private void trackSections(int n) {
     } else if (free) {
       // One device to a track (2026-12-15). A track saved with several keeps them all until one is chosen here.
       input(name: key(n, "devices"), type: "enum",
-            title: (isSensorTrack(n) ? "Device to turn on when the sensor closes" : kind + " for this track").toString(),
+            title: (kind + " for this track").toString(),
             description: "Devices already used by another track are not listed",
             options: free, multiple: false, required: true, submitOnChange: true)
       if (deviceIds(n).size() > 1) {
@@ -200,11 +220,7 @@ private void trackSections(int n) {
                 "Neither track will run until only one of them has it."
     }
 
-    if (isSensorTrack(n)) {
-      sensorControls(n)
-    } else {
-      trackControls(n)
-    }
+    trackControls(n)
 
     input(name: "close${n}".toString(), type: "button", title: "Close track ${n}")
     if (atomicState.confirmRemove == n) {
@@ -214,31 +230,6 @@ private void trackSections(int n) {
     } else {
       input(name: "remove${n}".toString(), type: "button", title: "Remove track ${n}")
     }
-  }
-}
-
-// A contact sensor track's own settings, in place of a train's timing (2026-12-15). One sensor for now: the owner has not
-// yet settled what a second would do.
-private void sensorInput(int n) {
-  Map free = freeSensors(n)
-  if (free) {
-    input(name: key(n, "sensor"), type: "enum", title: "Contact sensor", description: "Sensors used by another track are not listed",
-          options: free, multiple: false, required: true, submitOnChange: true)
-  } else {
-    paragraph "<b>No contact sensor is free for this track.</b> Add one under Contact Sensors, below the tracks."
-  }
-}
-
-private void sensorControls(int n) {
-  input(name: key(n, "runningMinutes"), type: "number", title: "Running Time (minutes)",
-        description: "How long the device stays on each time the sensor closes", defaultValue: 1, range: "0..1440",
-        required: true)
-  input(name: key(n, "runningSeconds"), type: "number", title: "Running Time, seconds as well (optional)",
-        range: "0..59", required: false)
-  if (deviceIds(n)) {
-    paragraph "Virtual device: <b>${virtualName(n)}</b>. It is on while the device is, and shows the sensor as " +
-              "open or closed. On a dashboard, use the template <b>Contact</b>, or <b>Attribute</b> with the " +
-              "attribute <b>tile</b> for the switch with a countdown."
   }
 }
 
@@ -315,6 +306,10 @@ def appButtonHandler(String button) {
     addTrack()
     return
   }
+  if (button.startsWith("s") && !button.startsWith("stop")) {
+    sensorButton(button)
+    return
+  }
   String action = button.replaceAll("[0-9]", "")
   int n = button.replaceAll("[^0-9]", "") as Integer
   if (!trackList().contains(n)) return
@@ -381,7 +376,7 @@ private void removeTrack(int n) {
     save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
-   "controlType"].each { save(n, it, null) }
+   "controlType", "sensorDelay", "sensorRun"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -396,8 +391,6 @@ private boolean trackComplete(int n) {
 private String whatIsMissing(int n) {
   List missing = []
   if (!setting(n, "name")) missing << "a name"
-  if (isSensorTrack(n) && !sensor(n)) missing << "a contact sensor"
-  if (isSensorTrack(n) && runSeconds(n) == 0) missing << "a Running Time"
   if (!devices(n)) missing << "an outlet, switch, motor controller, dimmer or relay"
   if (sharedWith(n)) missing << "a device that ${sharedWith(n).join(', ')} does not use"
   if (hasSchedule(n)) {
@@ -458,6 +451,14 @@ def initialize() {
   subscribe(masterSwitch(), "switch", "masterHandler")
   atomicState.driverMissing = false
   eachTrack("set up") { n -> setUpTrack(n) }
+  sensorList().each { c ->
+    try {
+      setUpSensor(c)
+    } catch (Exception e) {
+      log.error "Could not set up ${sensorTitle(c)}: ${e.message}"
+    }
+  }
+  atomicState.openSensor = sensorList().find { !sensorComplete(it) } ?: 0
   // Open the page on the list next time, unless there is a track still to finish.
   atomicState.openTrack = trackList().find { !trackComplete(it) } ?: 0
   atomicState.confirmRemove = 0
@@ -504,7 +505,7 @@ private void setUpTrack(int n) {
   def track = trackSwitch(n)
   // An early version used the hub's own Virtual Switch, which has no tile, and a contact sensor track has a driver of its
   // own (2026-12-15), so a track whose Control Type has changed to or from it needs a new device.
-  if (track && trackComplete(n) && (!track.hasAttribute("tile") || track.typeName != driverName(n))) {
+  if (track && trackComplete(n) && (!track.hasAttribute("tile") || track.typeName != "Model Train Controller Track")) {
     log.warn "${trackName(n)}: its virtual device is being replaced. Add it to your dashboards again."
     deleteChildDevice(trackSwitchId(n))
     track = null
@@ -515,11 +516,11 @@ private void setUpTrack(int n) {
       return
     }
     try {
-      track = addChildDevice("modelTrainController", driverName(n), trackSwitchId(n),
+      track = addChildDevice("modelTrainController", "Model Train Controller Track", trackSwitchId(n),
                              [name: virtualName(n), label: virtualName(n), isComponent: false])
     } catch (Exception e) {
       atomicState.driverMissing = true
-      log.error "${trackName(n)}: could not create its virtual device. Is the driver ${driverName(n)} installed " +
+      log.error "${trackName(n)}: could not create its virtual device. Is the driver Model Train Controller Track installed " +
                 "under Drivers Code? ${e.message}"
       return
     }
@@ -548,7 +549,6 @@ private void setUpTrack(int n) {
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
   devices(n).each { device -> subscribe(device, "switch", "deviceHandler") }
-  if (sensor(n)) subscribe(sensor(n), "contact", "sensorHandler")
   showTrack(n)
 }
 
@@ -570,7 +570,7 @@ private void resumeAfterSave(int n) {
     shutDown(n, "master switch is off")
   } else if (!allowedNow(n)) {
     stopTrack(n, "outside its schedule")
-  } else if (current == "delay" && !startsItself(n)) {
+  } else if (current == "delay" && !startsItself(n) && saved(n, "sensorDelay") == null) {
     stopTrack(n, "start status is ${startStatus(n)}")
   } else if (current == "resting" && restSeconds(n) == 0) {
     stopTrack(n, "no longer set to run again")
@@ -658,7 +658,7 @@ private void turnOnByHand(int n, String reason) {
 // counts down to it (2026-12-14: "When a switch is off it should display the countdown to the next On cycle"). A second
 // off, while it is waiting, calls off the run to come. Off at the outlet itself is different, see stopIfAllOff.
 private void turnOffByHand(int n, String reason) {
-  if (phase(n) == "running" && masterIsOn() && restSeconds(n) > 0 && allowedNow(n)) rest(n, reason)
+  if (phase(n) == "running" && masterIsOn() && restSeconds(n) > 0 && allowedNow(n) && sensorRun(n) == null) rest(n, reason)
   else if (phase(n) != "off") stopTrack(n, reason)
 }
 
@@ -688,17 +688,6 @@ def deviceHandler(evt) {
     if (justCommanded(n, device)) runIn(15, "deviceOffAgain", [overwrite: false, data: [track: n]])
     else stopIfAllOff(n)
   }
-}
-
-// Closing is the trigger (2026-12-15). Closing again during a run starts the Running Time over.
-def sensorHandler(evt) {
-  Integer n = trackList().find { sensor(it)?.id?.toString() == evt.deviceId.toString() }
-  if (n == null) return
-  if (evt.value == "closed" && trackSwitch(n) && trackComplete(n)) {
-    if (masterIsOn()) startRun(n, "${evt.displayName} closed")
-    else log.info "${trackName(n)}: ${evt.displayName} closed, but the master switch is off"
-  }
-  showTrack(n)
 }
 
 def deviceOffAgain(Map data) {
@@ -812,8 +801,7 @@ private void eachTrack(String action, Closure work) {
 // --- What the trains do ---------------------------------------------------------------------------------------
 
 private void masterTurnedOn(int n) {
-  // Only its sensor starts a contact sensor track.
-  if (!trackSwitch(n) || isSensorTrack(n)) return
+  if (!trackSwitch(n)) return
   if (hasSchedule(n)) {
     // Forget the window last seen, so one that is already open counts as just opening.
     save(n, "windowOpen", false)
@@ -930,10 +918,6 @@ private void showTrack(int n) {
   // The hub drops an event that changes nothing, so this can be called freely.
   track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
   if (devices(n).any { usesLevel(n, it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
-  if (isSensorTrack(n) && track.hasAttribute("contact")) {
-    String contact = sensor(n)?.currentValue("contact")
-    if (contact) track.sendEvent(name: "contact", value: contact)
-  }
   track.sendEvent(name: "tile", value: tileFrame(n))
 }
 
@@ -968,7 +952,7 @@ private Map nextChange(int n) {
 
   long at = phaseEnds(n)
   if (current == "running") {
-    if (perpetual(n) && masterEnd == null) return null
+    if (endless(n) && masterEnd == null) return null
     return [at: at < limit ? at : limit, to: "Off"]
   }
   if (current != "off" && at < limit && allowedNow(n)) return [at: at, to: "On"]
@@ -1228,8 +1212,11 @@ private List wantedTiles() {
   trackList().findAll { trackSwitch(it) }.each { n ->
     String id = trackSwitch(n).id.toString()
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
-    if (isSensorTrack(n)) wanted << [device: id, template: "contact"]
     if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
+  }
+  // Only a sensor's first virtual device goes on a dashboard (2026-12-15).
+  sensorList().findAll { sensorDevice(it, 1) }.each { c ->
+    wanted << [device: sensorDevice(c, 1).id.toString(), template: "contact"]
   }
   return wanted
 }
@@ -1304,7 +1291,7 @@ private Map withTiles(Map layout, List fresh) {
 // The master and track virtual devices as id: name.
 private Map virtualDeviceNames() {
   Map names = [:]
-  ([masterSwitch()] + trackList().collect { trackSwitch(it) }).findAll { it }.each { names[it.id.toString()] = it.displayName }
+  ([masterSwitch()] + trackList().collect { trackSwitch(it) } + sensorList().collect { sensorDevice(it, 1) }).findAll { it }.each { names[it.id.toString()] = it.displayName }
   return names
 }
 
@@ -1528,6 +1515,21 @@ private void setPhase(int n, String name) {
   // The start goes first: read between the two writes, a new phase with an old start would look overdue.
   save(n, "phaseStarted", now())
   save(n, "phase", name)
+  // A sensor's times last for the one run it started.
+  if (name == "off" || name == "resting") {
+    save(n, "sensorDelay", null)
+    save(n, "sensorRun", null)
+  }
+}
+
+// Set while a sensor's delay or run is under way: its own times stand in for the track's (2026-12-15).
+private Long sensorRun(int n) {
+  return saved(n, "sensorRun") as Long
+}
+
+// A perpetual track runs until the master goes off, unless this run is a sensor's.
+private boolean endless(int n) {
+  return perpetual(n) && sensorRun(n) == null
 }
 
 private void endPhase(int n) {
@@ -1543,7 +1545,8 @@ private void endPhase(int n) {
       else stopTrack(n, "outside its schedule")
       break
     case "running":
-      if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
+      if (sensorRun(n) != null) stopTrack(n, "the sensor's run time is over")
+      else if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
       else if (restSeconds(n) > 0 && allowedNow(n)) rest(n, "run time is over")
       else stopTrack(n, "run time is over")
       break
@@ -1553,14 +1556,15 @@ private void endPhase(int n) {
 // Worked out from the start and the settings, never stored, so a changed setting cannot leave a stale end behind.
 private long phaseEnds(int n) {
   long started = (saved(n, "phaseStarted") ?: 0) as Long
-  if (phase(n) == "running" && perpetual(n)) return farFuture()
+  if (phase(n) == "running" && endless(n)) return farFuture()
   long seconds = 0
   switch (phase(n)) {
     case "delay":
-      seconds = startDelaySeconds(n)
+      seconds = saved(n, "sensorDelay") != null ? saved(n, "sensorDelay") as Long : startDelaySeconds(n)
       break
     case "running":
-      seconds = runIsCapped(n) ? maxRunSeconds() : runSeconds(n)
+      if (sensorRun(n) != null) seconds = Math.min(sensorRun(n), maxRunSeconds())
+      else seconds = runIsCapped(n) ? maxRunSeconds() : runSeconds(n)
       break
     case "resting":
       seconds = restSeconds(n)
@@ -1573,7 +1577,7 @@ private long phaseEnds(int n) {
 // left over from a track's earlier phases are harmless: endPhase checks the clock first.
 private void armPhaseTimer(int n) {
   // Nothing to time: a perpetual run ends with the master, which the minute check also watches.
-  if (phase(n) == "running" && perpetual(n)) return
+  if (phase(n) == "running" && endless(n)) return
   long seconds = (phaseEnds(n) - now() + 999).intdiv(1000)
   if (seconds < 1) seconds = 1
   runIn(seconds, "phaseEnded", [overwrite: false, data: [track: n]])
@@ -1581,12 +1585,11 @@ private void armPhaseTimer(int n) {
 }
 
 private long runSeconds(int n) {
-  if (isSensorTrack(n)) return minutes(n, "runningMinutes", 1) * 60 + minutes(n, "runningSeconds", 0)
   return minutes(n, "runMinutes", 0) * 60
 }
 
 private long restSeconds(int n) {
-  return perpetual(n) || isSensorTrack(n) ? 0 : minutes(n, "restMinutes", 0) * 60
+  return perpetual(n) ? 0 : minutes(n, "restMinutes", 0) * 60
 }
 
 private long startDelaySeconds(int n) {
@@ -1766,18 +1769,17 @@ private String startStatus(int n) {
 // On and Delay both start the track after its Start Delay, every track having one so that they can be staggered
 // (2026-12-14). Off and Not Set leave it to be turned on by hand.
 private boolean startsItself(int n) {
-  if (isSensorTrack(n)) return false
   return perpetual(n) || startStatus(n) == "On" || startStatus(n) == "Delay"
 }
 
 // For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
 // schedule, and the owner chose for it to have no longest run either.
 private boolean perpetual(int n) {
-  return !isSensorTrack(n) && setting(n, "perpetual") == true
+  return setting(n, "perpetual") == true
 }
 
 private boolean hasSchedule(int n) {
-  return !perpetual(n) && !isSensorTrack(n) && setting(n, "scheduleEnable") == true
+  return !perpetual(n) && setting(n, "scheduleEnable") == true
 }
 
 // A device removed from the hub is a normal thing to find here, not an error. The app's own virtual switches are left
@@ -1788,42 +1790,13 @@ private List allDevices() {
 }
 
 // The track's setting holds ids; the devices themselves come from the list at the top of the page.
-// What the track turns on and off, a contact sensor track's too.
+// What the track turns on and off.
 private List devices(int n) {
   return allDevices().findAll { chosenIds(n).contains(it.id.toString()) }
 }
 
-private sensor(int n) {
-  if (!isSensorTrack(n)) return null
-  String id = setting(n, "sensor")?.toString()
-  return allSensors().find { it.id.toString() == id }
-}
-
-private Map freeSensors(int n) {
-  List taken = trackList().findAll { it != n }.collect { sensor(it)?.id?.toString() }
-  return allSensors().findAll { !taken.contains(it.id.toString()) }.collectEntries { [(it.id.toString()): it.displayName] }
-}
-
 private List chosenIds(int n) {
   return [setting(n, "devices") ?: []].flatten().collect { it.toString() }
-}
-
-private List allSensors() {
-  List own = getChildDevices().collect { it.id.toString() }
-  return (settings.allSensors ?: []).findAll { it != null && !own.contains(it.id.toString()) }
-}
-
-private String driverName(int n) {
-  return isSensorTrack(n) ? "Model Train Controller Contact Sensor" : "Model Train Controller Track"
-}
-
-private boolean isSensorTrack(int n) {
-  return controlType(n) == "Contact Sensor"
-}
-
-private String sensorState(int n) {
-  String value = sensor(n)?.currentValue("contact")
-  return value ? value.capitalize() : "Unknown"
 }
 
 // Asked of the command rather than the model, so the Zooz ZEN56 RGBW dimmer (2026-12-14) counts whichever driver it is
@@ -1833,7 +1806,7 @@ private boolean hasLevel(device) {
 }
 
 private List controlTypes() {
-  return ["Outlet", "Switch", "Motor Controller", "Dimmer", "Relay", "Contact Sensor"]
+  return ["Outlet", "Switch", "Motor Controller", "Dimmer", "Relay"]
 }
 
 // Outlet (2026-12-14) and Relay (2026-12-15) were added for the names they give the virtual device. Both work as Switch
@@ -1848,6 +1821,8 @@ private String controlType(int n) {
   String chosen = setting(n, "controlType") ?: saved(n, "controlType")
   // Motor Control was renamed Motor Controller (2026-12-15). A track saved before then is read as the new name.
   if (chosen == "Motor Control") return "Motor Controller"
+  // Contact Sensor was a Control Type for one day (2026-12-15), until sensors got a list of their own.
+  if (chosen == "Contact Sensor") return "Switch"
   if (chosen) return chosen
   return saved(n, "label") && devices(n).any { hasLevel(it) } ? "Dimmer" : "Switch"
 }
@@ -1896,10 +1871,6 @@ private trackSwitch(int n) {
 // Whether the track goes round again, and if not which setting stops it: "track 2 is not cycling through" (2026-12-14)
 // could not be answered from the page.
 private String cycleText(int n) {
-  if (isSensorTrack(n)) {
-    return "Turns on for " + duration(runSeconds(n)) + " each time " + (sensor(n)?.displayName ?: "its sensor") +
-           " closes. The sensor is " + sensorState(n).toLowerCase() + " now"
-  }
   if (perpetual(n)) return "Runs whenever the master is on"
   if (runSeconds(n) == 0) return "Does not repeat: its Run time is 0, which is run continuously"
   if (runIsCapped(n)) return "Does not repeat: its Run time is over the longest a track may stay on"
@@ -1926,13 +1897,328 @@ private String statusLine(int n) {
       text = "Delayed, starts " + until
       break
     case "running":
-      text = perpetual(n) ? "<b>On</b>, until the master is turned off" : "<b>On</b>, until " + until + " at the latest. " + cycleText(n)
+      text = endless(n) ? "<b>On</b>, until the master is turned off" : "<b>On</b>, until " + until + " at the latest. " + cycleText(n)
       break
     case "resting":
       text = "Off, runs again " + until
       break
   }
   return n + ". " + trackName(n) + ": " + text
+}
+
+// --- Sensors ----------------------------------------------------------------------------------------------------
+
+// Contact sensors and relays, in a list of their own laid out as the tracks are (2026-12-15). Sensor 3's settings are
+// s3_sensor1, s3_name1, s3_sensor2, s3_name2, s3_track and its times. A sensor never turns a device on itself: it starts,
+// or turns on and off, the track it is given, so every off that protects a track protects it too.
+private String sKey(int c, String name) {
+  return "s" + c + "_" + name
+}
+
+private sSetting(int c, String name) {
+  return settings[sKey(c, name)]
+}
+
+private List sensorList() {
+  return (atomicState.sensors ?: []).collect { it as Integer }.sort()
+}
+
+private int openSensor() {
+  int open = (atomicState.openSensor ?: 0) as Integer
+  return sensorList().contains(open) ? open : 0
+}
+
+private String sensorTitle(int c) {
+  return sSetting(c, "name1") ?: "Sensor #" + c
+}
+
+private void sensorButton(String button) {
+  if (button == "sadd") {
+    addSensor()
+    return
+  }
+  String action = button.replaceAll("[0-9]", "")
+  String number = button.replaceAll("[^0-9]", "")
+  if (!number) return
+  int c = number as Integer
+  if (!sensorList().contains(c)) return
+  atomicState.confirmSensorRemove = action == "sremove" ? c : 0
+  switch (action) {
+    case "sedit":
+      atomicState.openSensor = c
+      break
+    case "sclose":
+      atomicState.openSensor = 0
+      break
+    case "sconfirm":
+      removeSensor(c)
+      break
+  }
+}
+
+private void addSensor() {
+  List list = sensorList()
+  if (list.size() >= maxTracks() || list.any { !sensorComplete(it) }) return
+  Integer c = (1..maxTracks()).find { !list.contains(it) }
+  atomicState.sensors = list + [c]
+  atomicState.openSensor = c
+}
+
+// A run the sensor has started carries on to its end: the track's own offs still cover it.
+private void removeSensor(int c) {
+  String name = sensorTitle(c)
+  [1, 2].each { i -> if (sensorDevice(c, i)) deleteChildDevice(sensorDeviceId(c, i)) }
+  ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
+   "runSeconds"].each { app.removeSetting(sKey(c, it)) }
+  atomicState.sensors = sensorList().findAll { it != c }
+  atomicState.openSensor = 0
+  log.info "${name}: removed"
+}
+
+private void sensorSections(int c) {
+  section("<b>Sensor #${c}</b>") {
+    Map first = freeSensorChoices(c, 1)
+    if (first) {
+      input(name: sKey(c, "sensor1"), type: "enum", title: "Sensor 1",
+            description: "Sensors and relays already used are not listed", options: first, multiple: false,
+            required: true, submitOnChange: true)
+    } else {
+      paragraph "<b>No contact sensor or relay is free.</b> Add one under Contact Sensors and Relays above."
+    }
+    input(name: sKey(c, "name1"), type: "text", title: "Virtual name for sensor 1",
+          description: "The name of its virtual device, which is added to your dashboards", required: true,
+          submitOnChange: true)
+
+    // Picked by virtual name, the name the owner knows them by on the dashboards (2026-12-15).
+    Map tracks = trackChoices()
+    if (tracks) {
+      input(name: sKey(c, "track"), type: "enum", title: "Track or device it controls", description: "Listed by virtual name",
+            options: tracks, multiple: false, required: true, submitOnChange: true)
+    } else {
+      paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Done first."
+    }
+
+    input(name: sKey(c, "delayMinutes"), type: "number", title: "Sensor 1 delay time (minutes)",
+          description: "How long after sensor 1 is triggered the track or device turns on", defaultValue: 0,
+          range: "0..1440", required: true)
+    input(name: sKey(c, "delaySeconds"), type: "number", title: "Sensor 1 delay time, seconds as well (optional)",
+          range: "0..59", required: false)
+    input(name: sKey(c, "runMinutes"), type: "number", title: "Sensor 1 run time (minutes)",
+          description: "How long it then stays on", defaultValue: 1, range: "0..1440", required: true)
+    input(name: sKey(c, "runSeconds"), type: "number", title: "Sensor 1 run time, seconds as well (optional)",
+          range: "0..59", required: false)
+    paragraph "A contact sensor is triggered when it closes, a relay when it turns on. Triggered again while the " +
+              "track or device is running, its run time starts over. The master switch must be on."
+
+    input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
+          description: "Turns the track or device off if it is on, and on if it is off", options: freeSensorChoices(c, 2),
+          multiple: false, required: false, submitOnChange: true)
+    if (sSetting(c, "sensor2")) {
+      input(name: sKey(c, "name2"), type: "text", title: "Virtual name for sensor 2",
+            description: "Its virtual device is not added to dashboards", required: true, submitOnChange: true)
+    }
+
+    input(name: "sclose${c}".toString(), type: "button", title: "Close sensor #${c}")
+    if (atomicState.confirmSensorRemove == c) {
+      paragraph "Remove ${sensorTitle(c)}? This deletes its settings and its virtual devices."
+      input(name: "sconfirm${c}".toString(), type: "button", title: "Yes, remove it")
+      input(name: "skeep${c}".toString(), type: "button", title: "No, keep it")
+    } else {
+      input(name: "sremove${c}".toString(), type: "button", title: "Remove sensor #${c}")
+    }
+  }
+}
+
+private String sensorMissing(int c) {
+  List missing = []
+  if (!realSensor(c, 1)) missing << "sensor 1"
+  if (!sSetting(c, "name1")) missing << "a virtual name for sensor 1"
+  if (controlledTrack(c) == null) missing << "a track or device to control"
+  if (sensorSeconds(c, "run", 1) == 0) missing << "a run time"
+  if (sSetting(c, "sensor2") && !sSetting(c, "name2")) missing << "a virtual name for sensor 2"
+  return missing.join(", ")
+}
+
+private boolean sensorComplete(int c) {
+  return sensorMissing(c) == ""
+}
+
+private String sensorStatus(int c) {
+  String text = c + ". " + sensorTitle(c) + ": "
+  if (!sensorComplete(c)) return text + "cannot work yet, it still needs " + sensorMissing(c)
+  if (!sensorDevice(c, 1)) return text + "<b>No virtual device yet.</b> Click Done to create it. If this stays, look in Logs"
+  long delay = sensorSeconds(c, "delay", 0)
+  text += sensorWord(realSensor(c, 1)) + ". " + (delay ? "After " + duration(delay) : "At once") + ", turns on " +
+          trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
+  if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " turns it on or off"
+  return text
+}
+
+private String sensorWord(device) {
+  if (isRelaySensor(device)) return device.displayName + " is " + (device.currentValue("switch") ?: "unknown")
+  return device.displayName + " is " + (device.currentValue("contact") ?: "unknown")
+}
+
+private long sensorSeconds(int c, String name, long unsetMinutes) {
+  def minutes = sSetting(c, name + "Minutes")
+  def seconds = sSetting(c, name + "Seconds")
+  return (minutes == null ? unsetMinutes : minutes as Long) * 60 + (seconds == null ? 0 : seconds as Long)
+}
+
+// Contact sensors and relays together, the app's own devices left out. A device in both lists counts as a contact sensor.
+private List sensorPool() {
+  List own = getChildDevices().collect { it.id.toString() }
+  List found = []
+  ((settings.allSensors ?: []) + (settings.allSensorRelays ?: [])).each { device ->
+    if (device != null && !own.contains(device.id.toString()) && !found.any { it.id == device.id }) found << device
+  }
+  return found
+}
+
+private boolean isRelaySensor(device) {
+  return !(settings.allSensors ?: []).any { it?.id?.toString() == device.id.toString() }
+}
+
+private boolean isClosed(device) {
+  return isRelaySensor(device) ? device.currentValue("switch") == "on" : device.currentValue("contact") == "closed"
+}
+
+private realSensor(int c, int i) {
+  String id = sSetting(c, "sensor" + i)?.toString()
+  return id ? sensorPool().find { it.id.toString() == id } : null
+}
+
+// A sensor or relay is in one place only: its own slot, and no other.
+private Map freeSensorChoices(int c, int i) {
+  List taken = []
+  sensorList().each { other ->
+    [1, 2].each { j -> if (other != c || j != i) taken << sSetting(other, "sensor" + j)?.toString() }
+  }
+  return sensorPool().findAll { !taken.contains(it.id.toString()) }.collectEntries { [(it.id.toString()): it.displayName] }
+}
+
+private Map trackChoices() {
+  return trackList().findAll { trackSwitch(it) }.collectEntries { [(it.toString()): trackSwitch(it).displayName] }
+}
+
+private Integer controlledTrack(int c) {
+  String chosen = sSetting(c, "track")?.toString()
+  return trackList().find { it.toString() == chosen && trackSwitch(it) }
+}
+
+private String sensorDeviceId(int c, int i) {
+  return "modelTrainController-" + app.id + "-sensor-" + c + "-" + i
+}
+
+private sensorDevice(int c, int i) {
+  return getChildDevice(sensorDeviceId(c, i))
+}
+
+// Each sensor has a virtual device named as the owner chose, showing it as open or closed. The name on the page wins
+// over one given on the device's own page, as it is the name the owner asked to give (2026-12-15).
+private void setUpSensor(int c) {
+  if (!sensorComplete(c)) {
+    log.warn "${sensorTitle(c)}: not set up yet, it still needs ${sensorMissing(c)}"
+    return
+  }
+  [1, 2].each { i ->
+    def real = realSensor(c, i)
+    def device = sensorDevice(c, i)
+    String name = sSetting(c, "name" + i)
+    if (!real) {
+      // Sensor 2 has been taken away.
+      if (device) deleteChildDevice(sensorDeviceId(c, i))
+      return
+    }
+    if (!device) {
+      try {
+        device = addChildDevice("modelTrainController", "Model Train Controller Contact Sensor", sensorDeviceId(c, i),
+                                [name: name, label: name, isComponent: false])
+      } catch (Exception e) {
+        atomicState.driverMissing = true
+        log.error "${sensorTitle(c)}: could not create a virtual device. Is the driver Model Train Controller " +
+                  "Contact Sensor installed under Drivers Code? ${e.message}"
+        return
+      }
+      log.info "${sensorTitle(c)}: created its virtual device, ${name}"
+    } else if (device.label != name) {
+      device.setLabel(name)
+    }
+    matchName(device, name)
+    subscribe(real, isRelaySensor(real) ? "switch" : "contact", "sensorHandler")
+    showSensor(c, i)
+  }
+}
+
+private void showSensor(int c, int i) {
+  def real = realSensor(c, i)
+  if (real) sensorDevice(c, i)?.sendEvent(name: "contact", value: isClosed(real) ? "closed" : "open")
+}
+
+def sensorHandler(evt) {
+  String id = evt.deviceId.toString()
+  sensorList().each { c ->
+    [1, 2].each { i ->
+      def real = realSensor(c, i)
+      if (real?.id?.toString() != id) return
+      showSensor(c, i)
+      boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
+      if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
+      // As with the tracks, one failure must not stop the rest.
+      try {
+        if (i == 1) sensorStarts(c)
+        else sensorToggles(c)
+      } catch (Exception e) {
+        log.error "${sensorTitle(c)}: could not act on ${evt.displayName}: ${e.message}"
+      }
+    }
+  }
+}
+
+// Sensor 1 (2026-12-15): its delay time, then its run time, then off.
+private void sensorStarts(int c) {
+  Integer n = controlledTrack(c)
+  String reason = sSetting(c, "name1") + " was triggered"
+  if (!masterIsOn()) {
+    log.info "${trackName(n)}: ${reason}, but the master switch is off"
+    return
+  }
+  long run = sensorSeconds(c, "run", 1)
+  if (phase(n) == "running") {
+    // A run of the track's own is left as it was going to go. One of a sensor's starts its run time over.
+    if (sensorRun(n) == null) {
+      log.info "${trackName(n)}: ${reason}, but it is already running"
+      return
+    }
+    save(n, "sensorRun", run)
+    startRun(n, reason + ", starting its run time over")
+    return
+  }
+  long delay = sensorSeconds(c, "delay", 0)
+  save(n, "sensorDelay", delay)
+  save(n, "sensorRun", run)
+  if (delay > 0) {
+    setPhase(n, "delay")
+    armPhaseTimer(n)
+    turnOff(n)
+    showTrack(n)
+    log.info "${trackName(n)}: waiting ${duration(delay)} to start (${reason})"
+  } else {
+    startRun(n, reason)
+  }
+}
+
+// Sensor 2 (2026-12-15): off if it is on, on if it is off. On is the track's own run, as if turned on by hand.
+private void sensorToggles(int c) {
+  Integer n = controlledTrack(c)
+  String reason = sSetting(c, "name2") + " was triggered"
+  if (phase(n) == "running") {
+    stopTrack(n, reason)
+  } else if (masterIsOn()) {
+    startRun(n, reason)
+  } else {
+    log.info "${trackName(n)}: ${reason}, but the master switch is off"
+  }
 }
 
 // --- Master switch and logging -------------------------------------------------------------------------------
