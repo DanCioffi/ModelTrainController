@@ -1,6 +1,8 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
+ * Version 2.1.5, also in appVersion() below. The driver has its own number.
+ *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
  * and the atomicState values t3_phase, t3_phaseStarted are all track 3's.
@@ -38,6 +40,11 @@ mappings {
   path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
 }
 
+// The owner's numbering, begun at 2.1.5 (2026-12-15). Shown at the foot of the page and logged on each save.
+private String appVersion() {
+  return "2.1.5"
+}
+
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
@@ -66,7 +73,7 @@ def mainPage() {
       }
     }
 
-    section("<b>Outlets, switches and relays</b>") {
+    section("<b>Outlets, Switches, Motor Controllers, Dimmers and Relays</b>") {
       // The app cannot turn off a device that is no longer selected, so the lists are locked while a track runs.
       if (tracks.any { phase(it) == "running" }) {
         paragraph "In use: ${deviceNames(allDevices())}. Turn the master switch off to change this list."
@@ -115,6 +122,9 @@ def mainPage() {
     section("<b>Logging</b>") {
       input(name: "logEnable", type: "bool", title: "Debug logging (turns itself off after 30 minutes)",
             defaultValue: false)
+    }
+    section {
+      paragraph "Model Train Controller version ${appVersion()}"
     }
   }
 }
@@ -355,10 +365,12 @@ private List sharedWith(int n) {
 // --- Lifecycle -------------------------------------------------------------------------------------------------
 
 def installed() {
+  log.info "Model Train Controller ${appVersion()} installed"
   initialize()
 }
 
 def updated() {
+  log.info "Model Train Controller ${appVersion()} saved"
   unsubscribe()
   unschedule()
   initialize()
@@ -453,11 +465,17 @@ private void setUpTrack(int n) {
   }
   // Settled now, before the label is saved, as controlType takes a track without a saved label for a new one.
   save(n, "controlType", controlType(n))
-  // Follow a change of device or control type, but leave alone a label the owner has given on the device's own page.
+  // Follow a change of device or control type. This first left alone a label that no longer matched the last name
+  // given, and so did nothing for the owner's existing devices when Outlet was added (2026-12-14). A name changed here
+  // now always wins. A label edited on the device's own page lasts until then, as nothing changed means no rename.
   if (devices(n)) {
     String before = saved(n, "label")
     String label = track.label
-    if (before && before != virtualName(n) && label == before) {
+    // The earlier rule had already recorded names it did not give, so each track is put right once whatever the record.
+    boolean caughtUp = saved(n, "labelCaughtUp") == true
+    save(n, "labelCaughtUp", true)
+    if ((before != virtualName(n) || !caughtUp) && label != virtualName(n)) {
+      log.info "${trackName(n)}: renaming its virtual device from ${label} to ${virtualName(n)}"
       label = virtualName(n)
       track.setLabel(label)
     }
