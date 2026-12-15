@@ -12,7 +12,8 @@ The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's heade
 driver has its own, 1.4 to begin with, in its header.
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the two Groovy files, add 1
-to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. Once per request, not per edit,
+to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
+minor number to go up instead, the last part starts again at 0: 2.1.9 became 2.2.0. Once per request, not per edit,
 and only for a file that changed.
 
 `ModelTrainControllerTrackDriver.groovy` is the one driver behind every track's virtual device. It holds no
@@ -39,7 +40,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
   other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15).
-- **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer or Relay.
+- **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer, Relay or
+  Contact Sensor. A Contact Sensor track (2026-12-15) only shows its sensor, chosen from a picker of its own,
+  as open or closed on its virtual device: it is never run, and has no level or timing.
   Outlet and Relay work as Switch does, and only name the virtual device differently. Motor Controller (first
   called Motor Control, which is still read as it) and Dimmer behave alike:
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
