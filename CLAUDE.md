@@ -32,7 +32,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
   other track has. A device never belongs to two tracks.
-- **Control Type**, per track: Switch (the default), Motor Control or Dimmer. The last two behave alike:
+- **Control Type**, per track: Switch (the default), Outlet, Motor Control or Dimmer. Outlet works as
+  Switch does, and only names the virtual device differently. The last two behave alike:
   any of the track's devices with a `setLevel` command, such as the Zooz ZEN56 RGBW dimmer, gets a 0 to
   100% setting and is turned on with `setLevel()`, never `on()`. Everything else gets plain on and off.
 - **Virtual device names** are "Virtual " + control type + " - " + the real device's name, the owner's
