@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, up to a number the owner sets, run from one master switch.
  *
- * Version 2.1.6, also in appVersion() below. The driver has its own number.
+ * Version 2.1.7, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14: "set it to a limit of 12 tracks and display each one as needed"). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -42,7 +42,7 @@ mappings {
 
 // The owner's numbering, begun at 2.1.5 (2026-12-15). Shown at the foot of the page and logged on each save.
 private String appVersion() {
-  return "2.1.6"
+  return "2.1.7"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -161,9 +161,14 @@ private void trackSections(int n) {
       paragraph "Running now: ${deviceNames(devices(n))}. Stop the track to change its devices."
       input(name: "stop${n}".toString(), type: "button", title: "Stop this track")
     } else if (free) {
-      input(name: key(n, "devices"), type: "enum", title: "Outlet, switch or relay for this track",
+      // One device to a track (2026-12-15). A track saved with several keeps them all until one is chosen here.
+      input(name: key(n, "devices"), type: "enum", title: "Outlet, Switch, Motor Controller, Dimmer or Relay for this track",
             description: "Devices already used by another track are not listed",
-            options: free, multiple: true, required: true, submitOnChange: true)
+            options: free, multiple: false, required: true, submitOnChange: true)
+      if (deviceIds(n).size() > 1) {
+        paragraph "<b>This track has ${deviceIds(n).size()} devices: ${deviceNames(devices(n))}.</b> A track now has " +
+                  "only one. Choose the one to keep above; the others will then be free for other tracks."
+      }
     } else {
       paragraph "<b>No outlet, switch or relay is free for this track.</b> Add one to the list at the top of the page."
     }
@@ -173,7 +178,7 @@ private void trackSections(int n) {
     }
 
     input(name: key(n, "controlType"), type: "enum", title: "Control Type",
-          description: "Switch and Outlet turn on and off; Motor Control and Dimmer can also be set to a level",
+          description: "Outlet, Switch and Relay turn on and off; Motor Controller and Dimmer can also be set to a level",
           options: controlTypes(), defaultValue: controlType(n), required: true, submitOnChange: true)
     if (hasLevels(n) && devices(n).any { !hasLevel(it) }) {
       paragraph "These can only be turned on and off, so they have no level: " +
@@ -1718,18 +1723,21 @@ private boolean hasLevel(device) {
 }
 
 private List controlTypes() {
-  return ["Switch", "Outlet", "Motor Control", "Dimmer"]
+  return ["Outlet", "Switch", "Motor Controller", "Dimmer", "Relay"]
 }
 
-// Outlet was added for the name it gives the virtual device (2026-12-14). It works as Switch does.
+// Outlet (2026-12-14) and Relay (2026-12-15) were added for the names they give the virtual device. Both work as Switch
+// does.
 private boolean hasLevels(int n) {
-  return controlType(n) in ["Motor Control", "Dimmer"]
+  return controlType(n) in ["Motor Controller", "Dimmer"]
 }
 
 // Switch unless the owner says otherwise. A track with a dimmer from before there was a choice (2026-12-14) counts as
 // Dimmer, or it would lose its level and come on at whatever it was last set to.
 private String controlType(int n) {
   String chosen = setting(n, "controlType") ?: saved(n, "controlType")
+  // Motor Control was renamed Motor Controller (2026-12-15). A track saved before then is read as the new name.
+  if (chosen == "Motor Control") return "Motor Controller"
   if (chosen) return chosen
   return saved(n, "label") && devices(n).any { hasLevel(it) } ? "Dimmer" : "Switch"
 }
