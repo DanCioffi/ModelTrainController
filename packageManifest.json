@@ -1,11 +1,11 @@
 {
   "packageName": "Model Train Controller",
   "author": "Dan Cioffi",
-  "version": "2.2.5",
+  "version": "2.2.6",
   "minimumHEVersion": "2.3.0",
   "dateReleased": "2026-12-15",
   "documentationLink": "https://github.com/DanCioffi/ModelTrainController",
-  "releaseNotes": "2.2.5: install through Hubitat Package Manager. 2.2.4: up to 200 tracks and sensors combined.",
+  "releaseNotes": "2.2.6: the log names the devices a track turns on. 2.2.5: install through Hubitat Package Manager. 2.2.4: up to 200 tracks and sensors combined.",
   "apps": [
     {
       "id": "06434959-9fc8-4307-bbed-bff912df3ac2",

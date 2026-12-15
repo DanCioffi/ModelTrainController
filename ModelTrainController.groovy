@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.5, also in appVersion() below. The driver has its own number.
+ * Version 2.2.6, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.5"
+  return "2.2.6"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -848,7 +848,9 @@ private void startRun(int n, String reason) {
   armPhaseTimer(n)
   devices(n).each { device -> send(n, device, "on") }
   showTrack(n)
-  log.info "${trackName(n)}: ON (${reason})"
+  // Naming the devices shows, in the log, that the command went to the right one (2026-12-15: the virtual device showed
+  // on and the real one did not).
+  log.info "${trackName(n)}: ON (${reason}), sent on to ${deviceNames(devices(n)) ?: 'no device'}"
 }
 
 private void rest(int n, String reason) {
@@ -906,7 +908,7 @@ private void send(int n, device, String command) {
       device.off()
     }
   } catch (Exception e) {
-    log.error "${trackName(n)}: could not turn ${command} ${device}: ${e.message}"
+    log.error "${trackName(n)}: could not turn ${command} ${device.displayName}: ${e.message}"
   }
 }
 
