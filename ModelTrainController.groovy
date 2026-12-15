@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.6, also in appVersion() below. The driver has its own number.
+ * Version 2.2.8, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.6"
+  return "2.2.8"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -108,6 +108,18 @@ def mainPage() {
         paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
       paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
+      // Asked for after a test install left a second set of virtual devices (2026-12-15). Two clicks, as it cannot be undone.
+      if (tracks.any { setting(it, "name") || trackSwitch(it) }) {
+        if (atomicState.confirmRemoveAll) {
+          paragraph "<b>Remove all ${tracks.size()} tracks?</b> Every track is turned off, and its settings and virtual " +
+                    "device are deleted, and its tiles taken off every dashboard. Sensors that control a track will need a " +
+                    "new one. This cannot be undone."
+          input(name: "confirmAllTracks", type: "button", title: "Yes, remove every track")
+          input(name: "keepAllTracks", type: "button", title: "No, keep them")
+        } else {
+          input(name: "removeAllTracks", type: "button", title: "Remove all tracks")
+        }
+      }
     }
 
     // A set of devices of their own, by the owner's choice (2026-12-15), below the tracks and above the dashboards.
@@ -140,8 +152,30 @@ def mainPage() {
       } else {
         paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
+      if (sensorsHere) {
+        if (atomicState.confirmSensorRemoveAll) {
+          paragraph "<b>Remove all ${sensorsHere.size()} sensors?</b> Their settings and virtual devices are deleted, and " +
+                    "their tiles taken off every dashboard. A run a sensor has started still ends on time. This cannot be undone."
+          input(name: "sconfirmAll", type: "button", title: "Yes, remove every sensor")
+          input(name: "skeepAll", type: "button", title: "No, keep them")
+        } else {
+          input(name: "sremoveAll", type: "button", title: "Remove all sensors")
+        }
+      }
     }
     dashboardSection(tilesReady)
+    // The owner's (2026-12-15), for starting again from nothing.
+    section("<b>Delete everything</b>") {
+      if (atomicState.confirmEverything) {
+        paragraph "<b>Delete everything?</b> Every track is turned off. All tracks and sensors, with their settings, are " +
+                  "deleted, and so is every virtual device of this app, the master switch included. Their tiles are taken " +
+                  "off every dashboard. A new master switch, off, is made when you next click Done. This cannot be undone."
+        input(name: "confirmEverything", type: "button", title: "Yes, delete everything")
+        input(name: "keepEverything", type: "button", title: "No, keep it all")
+      } else {
+        input(name: "removeEverything", type: "button", title: "Delete all tracks, sensors, virtual devices and tiles")
+      }
+    }
     section("<b>Safety</b>") {
       input(name: "maxHours", type: "number",
             title: "Longest any track may stay on without a break (hours, 1 to 168)",
@@ -298,6 +332,19 @@ private void boundaryInputs(int n, String which, String title) {
 
 // Every button but Add carries its track's number: edit3, stop3, remove3.
 def appButtonHandler(String button) {
+  // Any other button calls off a removal of everything that was waiting to be confirmed.
+  atomicState.confirmRemoveAll = button == "removeAllTracks"
+  atomicState.confirmEverything = button == "removeEverything"
+  if (button != "sremoveAll") atomicState.confirmSensorRemoveAll = false
+  if (button == "confirmAllTracks") {
+    removeAllTracks()
+    return
+  }
+  if (button == "confirmEverything") {
+    removeEverything()
+    return
+  }
+  if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
   if (button == "add") {
     addTrack()
     return
@@ -359,11 +406,55 @@ private void addTrack() {
   atomicState.openTrack = n
 }
 
+// Each on its own, so one that fails is still turned off and the rest are removed (2026-12-15).
+private void removeAllTracks() {
+  int count = trackList().size()
+  eachTrack("remove") { n -> removeTrack(n) }
+  atomicState.confirmRemove = 0
+  log.info "All ${count} tracks removed"
+}
+
+private void removeAllSensors() {
+  List all = sensorList()
+  all.each { c ->
+    try {
+      removeSensor(c)
+    } catch (Exception e) {
+      log.error "Could not remove ${sensorTitle(c)}: ${e.message}"
+    }
+  }
+  atomicState.confirmSensorRemove = 0
+  log.info "All ${all.size()} sensors removed"
+}
+
+// The tracks go first, so every one is off before anything else is touched. Then whatever virtual device is left: the
+// master, and any a failed removal or an earlier version left behind (2026-12-15).
+private void removeEverything() {
+  removeAllTracks()
+  removeAllSensors()
+  List left = getChildDevices()
+  queueTileRemoval(left.collect { it.id.toString() })
+  left.each { device ->
+    try {
+      deleteChildDevice(device.deviceNetworkId)
+      log.info "Deleted ${device.displayName}"
+    } catch (Exception e) {
+      log.error "Could not delete ${device.displayName}: ${e.message}"
+    }
+  }
+  // So the next master is named from the page, not from the one just deleted.
+  atomicState.masterLabel = null
+  log.info "Everything deleted. Click Done to make a new master switch"
+}
+
 private void removeTrack(int n) {
   String name = trackName(n)
   // A track that was never saved has not touched its devices, so leave them as they are.
   if (trackSwitch(n) || phase(n) != "off") stopTrack(n, "track was removed")
-  if (trackSwitch(n)) deleteChildDevice(trackSwitchId(n))
+  if (trackSwitch(n)) {
+    queueTileRemoval([trackSwitch(n).id.toString()])
+    deleteChildDevice(trackSwitchId(n))
+  }
 
   // Cleared completely, or the next track to be given this number would start with this one's settings.
   ["name", "devices", "startStatus", "startDelayMinutes", "runMinutes", "restMinutes", "scheduleEnable", "days",
@@ -1155,7 +1246,7 @@ private String tileHtml() {
 // Hubitat has no supported way for an app to change a dashboard. This asks the hub for the same pages its own dashboard
 // editor uses, as worked out by two open projects, kingpanther13/Hubitat-local-MCP-server and
 // imdrewsf/Dashboard-Layout-Studio (2026-12-14). A hub update could change them, so every step checks what it reads, only
-// ever adds, and gives up rather than guess. Nothing about running the trains depends on it.
+// ever adds, apart from taking off the tiles of this app's own deleted devices, and gives up rather than guess. Nothing about running the trains depends on it.
 
 def updateDashboards() {
   // Two Dones close together must not both create the new dashboard.
@@ -1196,6 +1287,64 @@ def updateDashboards() {
     atomicState.dashboardResults = results
     atomicState.dashboardsBusy = 0
   }
+}
+
+// A deleted device's tiles would stay on its dashboards, showing nothing. These are this app's own devices only, so
+// taking their tiles off cannot touch anything else on a dashboard (2026-12-15, the owner's request; until then this
+// code only ever added). Left until the button's work is over, like updateDashboards, and runs once for many removals.
+private void queueTileRemoval(List ids) {
+  if (!ids) return
+  atomicState.tilesToRemove = ((atomicState.tilesToRemove ?: []) + ids).collect { it.toString() }.unique()
+  runIn(5, "removeTiles")
+}
+
+def removeTiles() {
+  if (now() - ((atomicState.dashboardsBusy ?: 0) as Long) < 120000) {
+    runIn(30, "removeTiles")
+    return
+  }
+  List ids = (atomicState.tilesToRemove ?: []).collect { it.toString() }
+  if (!ids) return
+  atomicState.dashboardsBusy = now()
+  List results = []
+  try {
+    // Every dashboard on the hub, not only those ticked here: the owner may have put a tile on any of them by hand.
+    Map dashboards = dashboardsOnHub()
+    if (dashboards == null) {
+      results << "Could not read the hub's dashboards, so no tiles were taken off. Remove them by hand."
+    } else {
+      dashboards.each { id, name ->
+        try {
+          removeFromDashboard(id.toString(), ids, results)
+        } catch (Exception e) {
+          log.warn "Dashboard ${name}: could not take tiles off: ${e.message}"
+          results << "${name}: could not be checked for tiles to take off (${e.message}).".toString()
+        }
+      }
+    }
+    // Their names go too, so the list of what was put on each dashboard does not grow for ever.
+    atomicState.dashboardTiles = (atomicState.dashboardTiles ?: [:]).collectEntries { id, tiles ->
+      [(id): (tiles as List).findAll { tile -> !ids.contains(tile.toString().tokenize(":")[0]) }]
+    }
+    atomicState.tilesToRemove = []
+  } finally {
+    atomicState.dashboardResults = results
+    atomicState.dashboardsBusy = 0
+  }
+}
+
+// Only tiles for the given devices go; every other tile, and the rest of the layout, is written back as it was read.
+private void removeFromDashboard(String id, List ids, List results) {
+  Map dashboard = readDashboard(id)
+  Map layout = readLayout(id, dashboard.token as String)
+  List kept = (layout.tiles as List).findAll { !ids.contains(it.device?.toString()) }
+  int gone = layout.tiles.size() - kept.size()
+  if (gone == 0) return
+  Map changed = withWrappedNames(layout + [tiles: kept], virtualDeviceNames())
+  backUpLayout(id, layout)
+  saveLayout(id, dashboard.token as String, changed)
+  log.info "Dashboard ${dashboard.name}: took off ${gone} tiles"
+  results << "${dashboard.name}: took off ${gone} tiles.".toString()
 }
 
 private String newDashboard() {
@@ -1430,7 +1579,7 @@ private void saveLayout(String id, String token, Map layout) {
     saved = parseJson(pageText(response))
   }
   if (!(saved?.tiles instanceof List) || saved.tiles.size() != layout.tiles.size()) {
-    throw new IllegalStateException("the hub did not confirm the new tiles, open it and look")
+    throw new IllegalStateException("the hub did not confirm the change to its tiles, open it and look")
   }
 }
 
@@ -1935,6 +2084,15 @@ private String sensorTitle(int c) {
 }
 
 private void sensorButton(String button) {
+  if (button == "sremoveAll") {
+    atomicState.confirmSensorRemoveAll = true
+    return
+  }
+  if (button == "sconfirmAll") {
+    removeAllSensors()
+    return
+  }
+  if (button == "skeepAll") return
   if (button == "sadd") {
     addSensor()
     return
@@ -1969,7 +2127,12 @@ private void addSensor() {
 // A run the sensor has started carries on to its end: the track's own offs still cover it.
 private void removeSensor(int c) {
   String name = sensorTitle(c)
-  [1, 2].each { i -> if (sensorDevice(c, i)) deleteChildDevice(sensorDeviceId(c, i)) }
+  [1, 2].each { i ->
+    if (sensorDevice(c, i)) {
+      queueTileRemoval([sensorDevice(c, i).id.toString()])
+      deleteChildDevice(sensorDeviceId(c, i))
+    }
+  }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
    "runSeconds"].each { app.removeSetting(sKey(c, it)) }
   atomicState.sensors = sensorList().findAll { it != c }
