@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.8, also in appVersion() below. The driver has its own number.
+ * Version 2.2.9, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.8"
+  return "2.2.9"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -294,9 +294,6 @@ private void trackControls(int n) {
 
 // Everything a perpetual track has no use for.
 private void timingInputs(int n) {
-  input(name: key(n, "startStatus"), type: "enum", title: "Start status",
-        description: "What the track does when the master is turned on or, if it has a schedule, when that begins",
-        options: ["On", "Delay", "Off", "Not Set"], defaultValue: "Not Set", required: true, submitOnChange: true)
   input(name: key(n, "startDelayMinutes"), type: "number", title: "Start Delay (minutes)",
         description: "How long after the master or the schedule starts this track before it turns on; 0 is at once",
         defaultValue: unsetStartDelay(n), range: "0..1440", required: true)
@@ -661,8 +658,6 @@ private void resumeAfterSave(int n) {
     shutDown(n, "master switch is off")
   } else if (!allowedNow(n)) {
     stopTrack(n, "outside its schedule")
-  } else if (current == "delay" && !startsItself(n) && saved(n, "sensorDelay") == null) {
-    stopTrack(n, "start status is ${startStatus(n)}")
   } else if (current == "resting" && restSeconds(n) == 0) {
     stopTrack(n, "no longer set to run again")
   } else {
@@ -909,17 +904,14 @@ private void shutDown(int n, String reason) {
 
 private void beginTrack(int n, String reason) {
   long delay = startDelaySeconds(n)
-  if (startsItself(n) && delay == 0) {
+  if (delay == 0) {
     startRun(n, reason)
-  } else if (startsItself(n)) {
+  } else {
     setPhase(n, "delay")
     armPhaseTimer(n)
     turnOff(n)
     showTrack(n)
     log.info "${trackName(n)}: waiting ${delay.intdiv(60)} minutes to start (${reason})"
-  } else {
-    // Off and Not Set are the same thing: only its virtual switch will run this track.
-    stopTrack(n, "start status is ${startStatus(n)}")
   }
 }
 
@@ -1056,7 +1048,6 @@ private Map nextChange(int n) {
 // The next time the track will start by itself: when the master's start time comes round, when its own schedule begins,
 // or for a track with both, when the two first overlap.
 private Long nextStart(int n) {
-  if (!startsItself(n)) return null
   long delay = startDelaySeconds(n) * 1000
   List windows = hasSchedule(n) ? (-1..8).collect { windowOn(n, it) }.findAll { it != null } : []
 
@@ -1747,9 +1738,10 @@ private long startDelaySeconds(int n) {
   return perpetual(n) ? 0 : minutes(n, "startDelayMinutes", unsetStartDelay(n)) * 60
 }
 
-// Start Delay was first asked for only with the status Delay, as 5 minutes. A track saved then keeps its 5.
+// Start Delay was first asked for only with the status Delay, as 5 minutes. A track saved then keeps its 5: the old
+// setting is still read for that, though the page no longer shows it.
 private long unsetStartDelay(int n) {
-  return startStatus(n) == "Delay" ? 5 : 0
+  return setting(n, "startStatus") == "Delay" ? 5 : 0
 }
 
 // The default has to match the one shown on the page: a number the owner left as it was may never have been saved.
@@ -1913,15 +1905,8 @@ private String trackName(int n) {
   return setting(n, "name") ?: "Track " + n
 }
 
-private String startStatus(int n) {
-  return setting(n, "startStatus") ?: "Not Set"
-}
-
-// On and Delay both start the track after its Start Delay, every track having one so that they can be staggered
-// (2026-12-14). Off and Not Set leave it to be turned on by hand.
-private boolean startsItself(int n) {
-  return perpetual(n) || startStatus(n) == "On" || startStatus(n) == "Delay"
-}
+// There is no start status any more (2026-12-15: "remove start status. Set them all to on in the code"). Every track
+// starts with the master, or its schedule, after its Start Delay.
 
 // For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
 // schedule, and the owner chose for it to have no longest run either.
@@ -2027,8 +2012,7 @@ private String cycleText(int n) {
   if (runIsCapped(n)) return "Does not repeat: its Run time is over the longest a track may stay on"
   long on = runSeconds(n).intdiv(60)
   if (restSeconds(n) == 0) return "Does not repeat: its Delay time is 0, so it runs once for " + on + " minutes"
-  return "Repeats: on " + on + " minutes, off " + restSeconds(n).intdiv(60) +
-         (startsItself(n) ? "" : ". Its Start status is " + startStatus(n) + ", so it must first be turned on by hand")
+  return "Repeats: on " + on + " minutes, off " + restSeconds(n).intdiv(60)
 }
 
 private String duration(long seconds) {
