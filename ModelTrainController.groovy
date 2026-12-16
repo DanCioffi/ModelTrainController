@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.15, also in appVersion() below. The driver has its own number.
+ * Version 2.2.16, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.15"
+  return "2.2.16"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -666,6 +666,9 @@ private void setUpTrack(int n) {
     save(n, "label", virtualName(n))
     matchName(track, label)
   }
+  // Given a different device, its tiles go back on the dashboards even if they were deleted from them (2026-12-15).
+  List hadIds = ((saved(n, "deviceNames") ?: [:]) as Map).keySet().collect { it.toString() }.sort()
+  if (hadIds && hadIds != deviceIds(n).sort()) forgetTiles(track.id.toString())
   warnOfRemovedDevices(n)
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
@@ -1371,6 +1374,17 @@ private void removeFromDashboard(String id, List ids, List results) {
   saveLayout(id, dashboard.token as String, changed)
   log.info "Dashboard ${dashboard.name}: took off ${gone} tiles"
   results << "${dashboard.name}: took off ${gone} tiles.".toString()
+}
+
+// The dashboards keep a list of the tiles ever put on them, so one the owner deletes is not put back. This takes a
+// virtual device off that list, for when what it stands for has changed and the next update should add it again.
+private void forgetTiles(String deviceId) {
+  Map added = atomicState.dashboardTiles ?: [:]
+  if (!added) return
+  atomicState.dashboardTiles = added.collectEntries { id, tiles ->
+    [(id): (tiles as List).findAll { !it.toString().startsWith(deviceId + ":") }]
+  }
+  debug "the tiles of device ${deviceId} will be added to the dashboards again"
 }
 
 private String newDashboard() {
@@ -2157,6 +2171,7 @@ private void removeSensor(int c) {
   }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
    "runSeconds"].each { app.removeSetting(sKey(c, it)) }
+  [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
   atomicState.sensors = sensorList().findAll { it != c }
   atomicState.openSensor = 0
   log.info "${name}: removed"
@@ -2338,6 +2353,11 @@ private void setUpSensor(int c) {
       device.setLabel(name)
     }
     matchName(device, name)
+    // Given a different sensor, its tile goes back on the dashboards even if it was deleted from them (2026-12-15).
+    String realId = real.id.toString()
+    String before = atomicState[sKey(c, "lastReal" + i)]
+    if (before != null && before != realId) forgetTiles(device.id.toString())
+    atomicState[sKey(c, "lastReal" + i)] = realId
     subscribe(real, isRelaySensor(real) ? "switch" : "contact", "sensorHandler")
     showSensor(c, i)
   }
