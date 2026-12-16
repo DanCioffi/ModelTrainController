@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.33, also in appVersion() below. The driver has its own number.
+ * Version 2.2.34, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.33"
+  return "2.2.34"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -513,7 +513,7 @@ private void removeTrack(int n) {
     save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
-   "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom", "stoppedBy"].each { save(n, it, null) }
+   "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom", "stoppedBy", "sensorFromDevice"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -761,6 +761,7 @@ def masterHandler(evt) {
   sensorList().each { c ->
     atomicState[sKey(c, "done")] = null
     atomicState[sKey(c, "held")] = null
+    atomicState[sKey(c, "holding")] = null
   }
   if (evt.value == "on") eachTrack("start") { n -> masterTurnedOn(n) }
   else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
@@ -1782,6 +1783,7 @@ private void setPhase(int n, String name) {
     save(n, "sensorRun", null)
     save(n, "beforeSensor", null)
     save(n, "sensorFrom", null)
+    save(n, "sensorFromDevice", null)
   }
 }
 
@@ -1793,7 +1795,18 @@ private void sensorRunEnds(int n) {
   def from = saved(n, "sensorFrom")
   Integer c = from == null ? null : from as Integer
   boolean ours = c != null && sensorList().contains(c) && controlledTrack(c) == n
+  // A run Sensor Device 2 started simply ends: the track goes back to where it was.
+  if (ours && saved(n, "sensorFromDevice") == 2) {
+    endSensorCycle(n)
+    return
+  }
   def real = ours ? realSensor(c, 1) : null
+  if (ours && afterCycleChoice(c) == "hold") {
+    endSensorCycle(n)
+    atomicState[sKey(c, "done")] = null
+    startHold(c, n)
+    return
+  }
   // Stop the Cycle stops it here (2026-12-16: "I set Sensor 1 to Stop. The device still cycled and restarted"): the
   // track does not go back to its own cycle, and a train still over the sensor holds it until it opens.
   if (ours && afterCycleChoice(c) == "stop") {
@@ -1836,7 +1849,7 @@ private String stoppedByName(int n) {
 }
 
 private Map afterCycleChoices() {
-  return ["new": "Start a New Cycle", "continue": "Continue the Last Cycle", "stop": "Stop the Cycle"]
+  return ["new": "Start a New Cycle", "continue": "Continue the Last Cycle", "stop": "Stop the Cycle", "hold": "Hold"]
 }
 
 private void afterCycle(int c, int n, String reason) {
@@ -1852,6 +1865,9 @@ private void afterCycle(int c, int n, String reason) {
       } else {
         log.info "${trackName(n)}: ${reason}, but it is outside its schedule"
       }
+      break
+    case "hold":
+      startHold(c, n)
       break
     case "stop":
       // A train still over the sensor must not start it again (2026-12-16): sensor 1 is held until it opens.
@@ -1884,6 +1900,7 @@ private void endSensorCycle(int n) {
   save(n, "sensorRun", null)
   save(n, "beforeSensor", null)
   save(n, "sensorFrom", null)
+  save(n, "sensorFromDevice", null)
   log.info "${trackName(n)}: the sensor's run time is over, back to its own cycle"
   // Its own wait may have run out while the sensor had it: then it goes straight on, with no off in between.
   if (now() >= phaseEnds(n)) {
@@ -2352,10 +2369,12 @@ private void removeSensor(int c) {
     }
   }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
-   "runSeconds", "afterCycle", "useHours", "fromTime", "toTime"].each { app.removeSetting(sKey(c, it)) }
+   "runSeconds", "afterCycle", "useHours", "fromTime", "toTime", "delay2Minutes", "delay2Seconds", "run2Minutes",
+   "run2Seconds"].each { app.removeSetting(sKey(c, it)) }
   [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
   atomicState[sKey(c, "done")] = null
   atomicState[sKey(c, "held")] = null
+  atomicState[sKey(c, "holding")] = null
   atomicState.sensors = sensorList().findAll { it != c }
   atomicState.openSensor = 0
   log.info "${name}: removed"
@@ -2365,13 +2384,13 @@ private void sensorSections(int c) {
   section("<b>Sensor #${c}</b>") {
     Map first = freeSensorChoices(c, 1)
     if (first) {
-      input(name: sKey(c, "sensor1"), type: "enum", title: "Sensor 1",
-            description: "Sensors and relays already used are not listed", options: first, multiple: false,
+      input(name: sKey(c, "sensor1"), type: "enum", title: "Sensor Device 1",
+            description: "Sensors and relays another sensor uses are not listed", options: first, multiple: false,
             required: true, submitOnChange: true)
     } else {
       paragraph "<b>No contact sensor or relay is free.</b> Add one under Contact Sensors and Relays above."
     }
-    input(name: sKey(c, "name1"), type: "text", title: "Virtual name for sensor 1",
+    input(name: sKey(c, "name1"), type: "text", title: "Virtual name for Sensor Device 1",
           description: "The name of its virtual device, which is added to your dashboards", required: true,
           submitOnChange: true)
 
@@ -2386,12 +2405,12 @@ private void sensorSections(int c) {
 
     // Minutes and seconds side by side, each box labelled, under a heading of their own (2026-12-15). width is the
     // hub's 12-column grid; a narrow screen stacks them.
-    paragraph "<b>Sensor 1 delay time</b>: how long after sensor 1 is triggered the track or device turns on"
+    paragraph "<b>Sensor Device 1 delay time</b>: how long after Sensor Device 1 is triggered the track or device turns on"
     input(name: sKey(c, "delayMinutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
           range: "0..480", required: true, width: 3)
     input(name: sKey(c, "delaySeconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
           range: "0..59", required: false, width: 3)
-    paragraph "<b>Sensor 1 run time</b>: how long it then stays on"
+    paragraph "<b>Sensor Device 1 run time</b>: how long it then stays on"
     input(name: sKey(c, "runMinutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 1,
           range: "0..480", required: true, width: 3)
     input(name: sKey(c, "runSeconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
@@ -2399,12 +2418,13 @@ private void sensorSections(int c) {
     paragraph "A contact sensor is triggered when it closes or a relay when it turns on. Triggered again while the " +
               "track or device is running, its run time starts over. The master switch must be on."
     input(name: sKey(c, "afterCycle"), type: "enum", title: "After its cycle",
-          description: "What sensor 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
+          description: "What Sensor Device 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
           defaultValue: "new", multiple: false, required: true)
     paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
               "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again. " +
               "Stop the Cycle turns the track off as soon as the sensor's run is over, and its tiles show Stopped by and the sensor's name; " +
-              "a train still over the sensor does not run the track until the sensor opens."
+              "a train still over the sensor does not run the track until the sensor opens. Hold leaves the track doing " +
+              "whatever it is doing and waits: Sensor Device 1 is ignored until Sensor Device 2 is triggered."
 
     // Optional hours (2026-12-16). Outside them a trigger of either sensor is ignored; a cycle already under way
     // when they end runs to its end, as every run has its own off.
@@ -2413,15 +2433,30 @@ private void sensorSections(int c) {
     if (sSetting(c, "useHours")) {
       input(name: sKey(c, "fromTime"), type: "time", title: "From", required: true, width: 3)
       input(name: sKey(c, "toTime"), type: "time", title: "To", required: true, width: 3)
-      paragraph "Outside these hours the sensor's triggers are ignored. From later than To runs overnight."
+      paragraph "Outside these hours the triggers of both sensor devices are ignored. From later than To runs overnight."
     }
 
-    input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
+    // Sensor Device 2 may be Sensor Device 1's own sensor (2026-12-16): its trigger is then Device 2's only while the
+    // channel holds.
+    input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor Device 2 (optional)",
           description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
           multiple: false, required: false, submitOnChange: true)
     if (sSetting(c, "sensor2")) {
-      input(name: sKey(c, "name2"), type: "text", title: "Virtual name for sensor 2",
+      input(name: sKey(c, "name2"), type: "text", title: "Virtual name for Sensor Device 2",
             description: "Its virtual device is not added to dashboards", required: true, submitOnChange: true)
+      paragraph "<b>Sensor Device 2 delay time</b>: how long after Sensor Device 2 turns the track or device on it does"
+      input(name: sKey(c, "delay2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
+            range: "0..480", required: false, width: 3)
+      input(name: sKey(c, "delay2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+            range: "0..59", required: false, width: 3)
+      paragraph "<b>Sensor Device 2 run time</b>: how long it then stays on; 0 runs the track's own cycle"
+      input(name: sKey(c, "run2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
+            range: "0..480", required: false, width: 3)
+      input(name: sKey(c, "run2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+            range: "0..59", required: false, width: 3)
+      paragraph "Sensor Device 2 turns the track or device off if it is on, and on, after its delay, if it is off. It " +
+                "can be the same sensor as Sensor Device 1: its trigger then counts as Sensor Device 2's only while " +
+                "the channel holds."
     }
 
     input(name: "sclose${c}".toString(), type: "button", title: "Close sensor #${c}")
@@ -2437,11 +2472,11 @@ private void sensorSections(int c) {
 
 private String sensorMissing(int c) {
   List missing = []
-  if (!realSensor(c, 1)) missing << "sensor 1"
-  if (!sSetting(c, "name1")) missing << "a virtual name for sensor 1"
+  if (!realSensor(c, 1)) missing << "Sensor Device 1"
+  if (!sSetting(c, "name1")) missing << "a virtual name for Sensor Device 1"
   if (controlledTrack(c) == null) missing << "a track or device to control"
   if (sensorSeconds(c, "run", 1) == 0) missing << "a run time"
-  if (sSetting(c, "sensor2") && !sSetting(c, "name2")) missing << "a virtual name for sensor 2"
+  if (sSetting(c, "sensor2") && !sSetting(c, "name2")) missing << "a virtual name for Sensor Device 2"
   return missing.join(", ")
 }
 
@@ -2459,6 +2494,7 @@ private String sensorStatus(int c) {
   if (hasHours(c)) text += ". Only from " + sensorHours(c)
   if (afterCycleChoice(c) != "new") text += ". Triggered after that: " + afterCycleChoices()[afterCycleChoice(c)]
   if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " turns it on or off"
+  if (holding(c)) text += ". <b>Holding</b>, waiting for " + (sSetting(c, "name2") ?: "Sensor Device 2")
   return text
 }
 
@@ -2530,7 +2566,7 @@ private realSensor(int c, int i) {
 private Map freeSensorChoices(int c, int i) {
   List taken = []
   sensorList().each { other ->
-    [1, 2].each { j -> if (other != c || j != i) taken << sSetting(other, "sensor" + j)?.toString() }
+    if (other != c) [1, 2].each { j -> taken << sSetting(other, "sensor" + j)?.toString() }
   }
   return sensorPool().findAll { !taken.contains(it.id.toString()) }.collectEntries { [(it.id.toString()): it.displayName] }
 }
@@ -2588,7 +2624,8 @@ private void setUpSensor(int c) {
     String before = atomicState[sKey(c, "lastReal" + i)]
     if (before != null && before != realId) forgetTiles(device.id.toString())
     atomicState[sKey(c, "lastReal" + i)] = realId
-    subscribe(real, isRelaySensor(real) ? "switch" : "contact", "sensorHandler")
+    // One sensor serving as both devices is subscribed to once: the handler gives the trigger to one of them.
+    if (i == 1 || realSensor(c, 1)?.id != real.id) subscribe(real, isRelaySensor(real) ? "switch" : "contact", "sensorHandler")
     showSensor(c, i)
   }
 }
@@ -2626,7 +2663,7 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName + offRed()).hashCode().toString()
+                    sensorDevice(c, 1)?.displayName + offRed() + holding(c)).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
          "?access_token=" + token + "&amp;v=" + version +
@@ -2658,7 +2695,8 @@ private String sensorTileJson(int c) {
   Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c) ? sensorTitle(c) : null,
-                                        triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName])
+                                        triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName,
+                                        holding: holding(c)])
 }
 
 def sensorTileState() {
@@ -2732,6 +2770,7 @@ private String sensorTileHtml() {
     light.setAttribute("aria-label", look[1]);
     time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
+    else if (state.holding && state.phase === "off") time.textContent = "Holding";
     else time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
   }
 
@@ -2765,24 +2804,27 @@ private String sensorTileHtml() {
 def sensorHandler(evt) {
   String id = evt.deviceId.toString()
   sensorList().each { c ->
-    [1, 2].each { i ->
-      def real = realSensor(c, i)
-      if (real?.id?.toString() != id) return
-      showSensor(c, i)
-      boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
-      if (i == 1 && !triggered) atomicState[sKey(c, "held")] = null
-      if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
-      if (!sensorInHours(c)) {
-        log.info "${sensorTitle(c)}: ${evt.displayName} was triggered outside its hours, ${sensorHours(c)}"
-        return
-      }
-      // As with the tracks, one failure must not stop the rest.
-      try {
+    List slots = [1, 2].findAll { realSensor(c, it)?.id?.toString() == id }
+    if (!slots) return
+    slots.each { showSensor(c, it) }
+    def real = realSensor(c, slots[0])
+    boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
+    if (slots.contains(1) && !triggered) atomicState[sKey(c, "held")] = null
+    if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
+    if (!sensorInHours(c)) {
+      log.info "${sensorTitle(c)}: ${evt.displayName} was triggered outside its hours, ${sensorHours(c)}"
+      return
+    }
+    // One sensor as both devices (2026-12-16): Device 2's while the channel holds, otherwise Device 1's.
+    List acting = slots.size() > 1 ? [holding(c) ? 2 : 1] : slots
+    // As with the tracks, one failure must not stop the rest.
+    try {
+      acting.each { i ->
         if (i == 1) sensorStarts(c)
         else sensorToggles(c)
-      } catch (Exception e) {
-        log.error "${sensorTitle(c)}: could not act on ${evt.displayName}: ${e.message}"
       }
+    } catch (Exception e) {
+      log.error "${sensorTitle(c)}: could not act on ${evt.displayName}: ${e.message}"
     }
   }
 }
@@ -2797,6 +2839,10 @@ private void sensorStarts(int c) {
   }
   if (stoppedBySensor(n)) {
     log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
+    return
+  }
+  if (holding(c)) {
+    log.info "${trackName(n)}: ${reason}, but ${sensorTitle(c)} is holding for " + (sSetting(c, "name2") ?: "Sensor Device 2")
     return
   }
   // Stopped by its own trigger and not yet opened: a contact may report closed again with the train still over it.
@@ -2819,6 +2865,7 @@ private void sensorStarts(int c) {
     }
     save(n, "sensorRun", run)
     save(n, "sensorFrom", c)
+    save(n, "sensorFromDevice", null)
     startRun(n, reason + ", starting its run time over")
     return
   }
@@ -2836,6 +2883,7 @@ private void startSensorCycle(int c, int n, String reason) {
   save(n, "sensorDelay", delay)
   save(n, "sensorRun", sensorSeconds(c, "run", 1))
   save(n, "sensorFrom", c)
+  save(n, "sensorFromDevice", null)
   if (delay > 0) {
     setPhase(n, "delay")
     armPhaseTimer(n)
@@ -2847,19 +2895,60 @@ private void startSensorCycle(int c, int n, String reason) {
   }
 }
 
-// Sensor 2 (2026-12-15): off if it is on, on if it is off. On is the track's own run, as if turned on by hand.
+// Sensor Device 2 (2026-12-15): off if it is on, on if it is off. On waits its own delay and runs its own run time
+// (2026-12-16), or the track's own run with none.
 private void sensorToggles(int c) {
   Integer n = controlledTrack(c)
   String reason = sSetting(c, "name2") + " was triggered"
+  // Any trigger of Device 2 ends the channel's hold.
+  if (holding(c)) {
+    atomicState[sKey(c, "holding")] = null
+    log.info "${sensorTitle(c)}: no longer holding (${reason})"
+  }
+  boolean ownWait = phase(n) == "delay" && saved(n, "sensorFrom") == c && saved(n, "sensorFromDevice") == 2
   if (stoppedBySensor(n)) {
     log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
-  } else if (phase(n) == "running") {
+  } else if (phase(n) == "running" || ownWait) {
     stopTrack(n, reason)
   } else if (masterIsOn()) {
-    startRun(n, reason)
+    startDevice2(c, n, reason)
   } else {
     log.info "${trackName(n)}: ${reason}, but the master switch is off"
   }
+}
+
+// Sensor Device 2's own delay and run (2026-12-16). A run time of 0 is the track's own run, as the toggle was before.
+private void startDevice2(int c, int n, String reason) {
+  long delay = sensorSeconds(c, "delay2", 0)
+  long run = sensorSeconds(c, "run2", 0)
+  if (saved(n, "beforeSensor") == null) {
+    save(n, "beforeSensor", [phase: phase(n), started: saved(n, "phaseStarted")])
+  }
+  save(n, "sensorDelay", delay > 0 ? delay : null)
+  save(n, "sensorRun", run > 0 ? run : null)
+  save(n, "sensorFrom", c)
+  save(n, "sensorFromDevice", 2)
+  if (delay > 0) {
+    setPhase(n, "delay")
+    armPhaseTimer(n)
+    turnOff(n)
+    showTrack(n)
+    log.info "${trackName(n)}: waiting ${duration(delay)} to start (${reason})"
+  } else {
+    startRun(n, reason)
+  }
+}
+
+// Hold (2026-12-16): the track carries on with what it is doing, and Sensor Device 1 is ignored until Device 2 is
+// triggered. The master turned off or on ends it too.
+private boolean holding(int c) {
+  return atomicState[sKey(c, "holding")] == true
+}
+
+private void startHold(int c, int n) {
+  atomicState[sKey(c, "holding")] = true
+  log.info "${sensorTitle(c)}: holding, waiting for " + (sSetting(c, "name2") ?: "Sensor Device 2")
+  showSensorLight(c)
 }
 
 // --- Master switch and logging -------------------------------------------------------------------------------
