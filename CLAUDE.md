@@ -84,6 +84,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   held, `s3_held`, until it opens, so a train still over it never runs the track); the trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
   still on) when the run ends, as with a train stopped over it, counts as that next trigger: a contact sends nothing
   while it stays closed.
+  A sensor may have hours (2026-12-16, `s3_useHours`, `s3_fromTime`, `s3_toTime`, overnight if From is later):
+  outside them both its sensors' triggers are ignored, and a cycle under way runs to its end.
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
 - **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
   a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
