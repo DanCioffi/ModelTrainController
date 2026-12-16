@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.17, also in appVersion() below. The driver has its own number.
+ * Version 2.2.18, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.17"
+  return "2.2.18"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -506,7 +506,7 @@ private void removeTrack(int n) {
     save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
-   "controlType", "sensorDelay", "sensorRun"].each { save(n, it, null) }
+   "controlType", "sensorDelay", "sensorRun", "beforeSensor"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -1724,6 +1724,33 @@ private void setPhase(int n, String name) {
   if (name == "off" || name == "resting") {
     save(n, "sensorDelay", null)
     save(n, "sensorRun", null)
+    save(n, "beforeSensor", null)
+  }
+}
+
+// When a sensor's run is over the track goes back to where it was before the sensor took it over (2026-12-15: "reset to
+// its original settings when it is no longer powered by the sensor cycle"). One that was resting or waiting out its
+// Start Delay carries on with it, timed from when it began, as if the sensor had never come; one that was off goes off.
+private void endSensorCycle(int n) {
+  Map before = saved(n, "beforeSensor") as Map
+  String was = before?.phase
+  if (!(was in ["resting", "delay"]) || !masterIsOn() || !allowedNow(n) || (was == "resting" && restSeconds(n) == 0)) {
+    stopTrack(n, "the sensor's run time is over")
+    return
+  }
+  setPhase(n, was)
+  save(n, "phaseStarted", before.started as Long)
+  save(n, "sensorDelay", null)
+  save(n, "sensorRun", null)
+  save(n, "beforeSensor", null)
+  log.info "${trackName(n)}: the sensor's run time is over, back to its own cycle"
+  // Its own wait may have run out while the sensor had it: then it goes straight on, with no off in between.
+  if (now() >= phaseEnds(n)) {
+    endPhase(n)
+  } else {
+    armPhaseTimer(n)
+    turnOff(n)
+    showTrack(n)
   }
 }
 
@@ -1750,7 +1777,7 @@ private void endPhase(int n) {
       else stopTrack(n, "outside its schedule")
       break
     case "running":
-      if (sensorRun(n) != null) stopTrack(n, "the sensor's run time is over")
+      if (sensorRun(n) != null) endSensorCycle(n)
       else if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
       else if (restSeconds(n) > 0 && allowedNow(n)) rest(n, "run time is over")
       else stopTrack(n, "run time is over")
@@ -2556,6 +2583,11 @@ private void sensorStarts(int c) {
     return
   }
   long delay = sensorSeconds(c, "delay", 0)
+  // Where the track was, to go back to when the sensor is done with it. Kept from the first trigger, as a second during
+  // the sensor's delay would otherwise record the sensor's own delay.
+  if (saved(n, "beforeSensor") == null) {
+    save(n, "beforeSensor", [phase: phase(n), started: saved(n, "phaseStarted")])
+  }
   save(n, "sensorDelay", delay)
   save(n, "sensorRun", run)
   if (delay > 0) {

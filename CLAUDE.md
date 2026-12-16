@@ -76,7 +76,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   (minutes and optional seconds), then off; triggered during its own run, the run time starts over; a run
   of the track's own is left alone. Sensor 2 turns the track off if it is running and on (its own run)
   if not. A sensor never commands a device: it puts the track into its delay or running phase with its own
-  times (`sensorDelay`, `sensorRun`, cleared when the track goes off or rests), so every off protects it.
+  times (`sensorDelay`, `sensorRun`, cleared when the track goes off or rests), so every off protects it. When
+  the sensor's run ends, `endSensorCycle` puts the track back where it was, saved in `beforeSensor`: resting or in its
+  Start Delay, timed from when that began; otherwise off (2026-12-15).
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
 - **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
   a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
