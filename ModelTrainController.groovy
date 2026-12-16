@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.27, also in appVersion() below. The driver has its own number.
+ * Version 2.2.28, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.27"
+  return "2.2.28"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2588,9 +2588,17 @@ private String sensorTileFrame(int c) {
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
-  String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c)).hashCode().toString()
+  String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c)).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/sensor/" + c + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+}
+
+// What sensor 1 itself says now, closed or a relay on, read past the hub's cache: the tile's background shows it
+// (2026-12-16: "based on the actual device state"), whatever the app is doing with the track.
+private boolean sensorTriggered(int c) {
+  def real = realSensor(c, 1)
+  if (!real) return false
+  return isRelaySensor(real) ? real.currentValue("switch", true) == "on" : real.currentValue("contact", true) == "closed"
 }
 
 private boolean sensorStopped(int c) {
@@ -2609,7 +2617,8 @@ private String sensorTileJson(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
-  return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c) ? sensorTitle(c) : null])
+  return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c) ? sensorTitle(c) : null,
+                                        triggered: sensorTriggered(c)])
 }
 
 def sensorTileState() {
@@ -2670,6 +2679,8 @@ private String sensorTileHtml() {
 
   function draw() {
     var look = looks[state.phase] || looks.off;
+    // The sensor itself: dark green while it is triggered, dark red while it is not.
+    document.body.style.background = state.triggered ? "#1b5e20" : "#7f0000";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 12px " + look[0];
     light.setAttribute("aria-label", look[1]);
