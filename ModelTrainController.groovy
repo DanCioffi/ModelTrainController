@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.16, also in appVersion() below. The driver has its own number.
+ * Version 2.2.17, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.16"
+  return "2.2.17"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -229,6 +229,10 @@ private void dashboardSection(boolean tilesReady) {
       if (chosenDashboards().contains(newDashboard())) {
         input(name: "newDashboardName", type: "text", title: "Name of the new dashboard", required: true)
       }
+      // The app does not put back a tile the owner deleted. This is how to ask it to (2026-12-15).
+      if (chosenDashboards()) {
+        input(name: "putTilesBack", type: "button", title: "Put back tiles I deleted from these dashboards")
+      }
       paragraph "Dashboards are updated when you click Save or Done. Other tiles already on them are not changed or removed. " +
                 "These are the original Hubitat Dashboards, not Easy Dashboards."
     }
@@ -362,6 +366,13 @@ def appButtonHandler(String button) {
     return
   }
   if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
+  if (button == "putTilesBack") {
+    // Forgetting what was put on them makes the next update add whatever is missing. Nothing already there is doubled.
+    atomicState.dashboardTiles = [:]
+    atomicState.dashboardResults = ["Putting the tiles back. Open this page again in a minute to see how it went."]
+    runIn(3, "updateDashboards")
+    return
+  }
   // The page's values are saved before a button is handled, so this is Done without leaving.
   if (button in ["saveTop", "saveBottom"]) {
     // Saving closes what is open, as Done should. Save keeps the page as it was, so the open track and sensor stay open.
@@ -599,6 +610,9 @@ def initialize() {
     runIn(3, "updateDashboards")
   } else {
     atomicState.dashboardResults = []
+    // With none ticked, updateDashboards does not run, and so cannot forget what it put on the ones just unticked
+    // (2026-12-15: toggling the only dashboard off and on did not bring a deleted tile back).
+    atomicState.dashboardTiles = [:]
   }
 }
 
