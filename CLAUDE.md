@@ -53,9 +53,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   those changes. The
   device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
   control type: do not add a driver per type.
-- **Start status**: On, Delay, Off, or Not Set (same as Off). It applies when the master is turned on
-  or, for a track with a schedule, when the schedule's window begins.
-- **Start Delay** in minutes, on every track: how long after that moment a track set to On or Delay
+- **No start status** (removed 2026-12-15; it was On, Delay, Off or Not Set): every track starts when the
+  master is turned on or, for a track with a schedule, when the schedule's window begins.
+- **Start Delay** in minutes, on every track: how long after that moment the track
   turns on, so tracks can be staggered. Turning a track on by hand does not wait for it.
 - **Run time** in minutes; 0 is continuous, up to the app's longest-run limit (12 hours unless
   changed).
