@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.29, also in appVersion() below. The driver has its own number.
+ * Version 2.2.30, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.29"
+  return "2.2.30"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -703,7 +703,7 @@ private void resumeAfterSave(int n) {
   // Ticking the box is asking for the track to run. Only then, or one turned off by hand would start at every Done.
   boolean newlyPerpetual = perpetual(n) && !saved(n, "wasPerpetual")
   save(n, "wasPerpetual", perpetual(n))
-  if (newlyPerpetual && phase(n) != "running" && masterIsOn() && trackSwitch(n)) {
+  if (newlyPerpetual && phase(n) != "running" && masterIsOn() && trackSwitch(n) && !stoppedBySensor(n)) {
     startRun(n, "now perpetual")
     return
   }
@@ -755,6 +755,8 @@ private void warnOfRemovedDevices(int n) {
 
 def masterHandler(evt) {
   log.info "Master switch turned ${evt.value}"
+  // The master, off or on, is one of the two things that end a sensor's stop.
+  eachTrack("release") { n -> save(n, "stoppedBy", null) }
   // A sensor's finished cycle belongs to the time the master was on: turned off or on, every sensor starts afresh.
   sensorList().each { c ->
     atomicState[sKey(c, "done")] = null
@@ -826,7 +828,10 @@ def deviceHandler(evt) {
     // A report that was slow to arrive looks just like a hand on the switch, and must not start a train. If the
     // device really is on, the minute check turns it off.
     if (justCommanded(n, device)) return
-    if (masterIsOn()) {
+    if (stoppedBySensor(n)) {
+      log.info "${trackName(n)}: ${device.displayName} was turned on by hand, but it was stopped by ${stoppedByName(n)}, turning it off"
+      send(n, device, "off")
+    } else if (masterIsOn()) {
       startRun(n, "${device.displayName} was turned on by hand")
     } else {
       log.info "${trackName(n)}: ${device.displayName} was turned on by hand with the master switch off, turning it off"
@@ -1748,8 +1753,9 @@ private String phase(int n) {
 private void setPhase(int n, String name) {
   // The start goes first: read between the two writes, a new phase with an old start would look overdue.
   save(n, "phaseStarted", now())
-  // "Stopped by Sensor" on the tiles lasts until the track next changes phase, the master's off included.
-  save(n, "stoppedBy", null)
+  // Stopped by a sensor, a track stays stopped until it next starts, which only the master or its virtual device can do
+  // (2026-12-16). An off, a schedule's end for one, leaves it stopped.
+  if (name != "off") save(n, "stoppedBy", null)
   save(n, "phase", name)
   // A sensor's times last for the one run it started.
   if (name == "off" || name == "resting") {
@@ -1793,7 +1799,9 @@ private String afterCycleChoice(int c) {
   return sSetting(c, "afterCycle") ?: "new"
 }
 
-// Shown on the track's tile and the sensor's as "Stopped by Sensor" until the track next changes phase.
+// Shown on the track's tile and the sensor's as "Stopped by" and the sensor's name. Until the master is turned off or on,
+// or the track's virtual device is turned on, nothing else starts it (2026-12-16: "it should not restart regardless of
+// successive triggers"): no sensor, no schedule and no hand at the device itself.
 private void markStopped(int n, int c) {
   save(n, "stoppedBy", c)
   showTrack(n)
@@ -2004,7 +2012,7 @@ private void checkWindow(int n) {
     save(n, "windowOpen", true)
     armWindowEnd(n)
     // A track already started by hand keeps going; the window's end will stop it.
-    if (phase(n) == "off") beginTrack(n, "schedule began")
+    if (phase(n) == "off" && !stoppedBySensor(n)) beginTrack(n, "schedule began")
   } else if (wasOpen && !isOpen) {
     save(n, "windowOpen", false)
     stopTrack(n, "schedule ended")
@@ -2768,6 +2776,10 @@ private void sensorStarts(int c) {
     log.info "${trackName(n)}: ${reason}, but the master switch is off"
     return
   }
+  if (stoppedBySensor(n)) {
+    log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
+    return
+  }
   // Stopped by its own trigger and not yet opened: a contact may report closed again with the train still over it.
   if (atomicState[sKey(c, "held")]) {
     log.info "${trackName(n)}: ${reason}, but it stopped the cycle and has not opened since"
@@ -2820,7 +2832,9 @@ private void startSensorCycle(int c, int n, String reason) {
 private void sensorToggles(int c) {
   Integer n = controlledTrack(c)
   String reason = sSetting(c, "name2") + " was triggered"
-  if (phase(n) == "running") {
+  if (stoppedBySensor(n)) {
+    log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
+  } else if (phase(n) == "running") {
     stopTrack(n, reason)
   } else if (masterIsOn()) {
     startRun(n, reason)
