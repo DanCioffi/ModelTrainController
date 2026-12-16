@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.36, also in appVersion() below. The driver has its own number.
+ * Version 2.2.37, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,19 +48,26 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.36"
+  return "2.2.37"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
   boolean tilesReady = haveAccessToken()
-  // The hub does not say whether the page is newly opened or shown again after a change. Left without Done, by the
-  // back arrow, it has not been shown for a while when it is next opened: then it opens with everything closed.
-  if (now() - ((atomicState.pageShown ?: 0) as Long) > 10 * 60 * 1000) {
+  // The hub does not say whether the page is newly opened or shown again after a change. Shown again, a setting has
+  // just changed or a button was clicked; opened from the app menu, neither (2026-12-16: "Sensor 1 is open when I
+  // enter the app"). Then it opens with everything closed. A long while since it was last shown counts as opening too.
+  String shape = settings.toString().hashCode().toString()
+  long since = now() - ((atomicState.pageShown ?: 0) as Long)
+  boolean opened = (shape == atomicState.pageSettings && !atomicState.buttonSincePage && since > 5000) ||
+                   since > 10 * 60 * 1000
+  if (opened) {
     atomicState.openTrack = 0
     atomicState.openSensor = 0
   }
+  atomicState.pageSettings = shape
+  atomicState.buttonSincePage = false
   atomicState.pageShown = now()
   dynamicPage(name: "mainPage", title: "Model Train Controller ${appVersion()}".toString(), install: true, uninstall: true) {
     List tracks = trackList()
@@ -360,6 +367,7 @@ private void boundaryInputs(int n, String which, String title) {
 
 // Every button but Add carries its track's number: edit3, stop3, remove3.
 def appButtonHandler(String button) {
+  atomicState.buttonSincePage = true
   // Any other button calls off a removal of everything that was waiting to be confirmed.
   atomicState.confirmRemoveAll = button == "removeAllTracks"
   atomicState.confirmEverything = button == "removeEverything"
@@ -2449,21 +2457,22 @@ private void sensorSections(int c) {
       input(name: sKey(c, "action2"), type: "enum", title: "When Sensor Device 2 is triggered",
             options: device2Actions(), defaultValue: "toggle", multiple: false, required: true, submitOnChange: true)
     }
-    if (sSetting(c, "sensor2") && device2Action(c) != "off") {
-      paragraph "<b>Sensor Device 2 delay time</b>: how long after Sensor Device 2 turns the track or device on it does"
-      input(name: sKey(c, "delay2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
-            range: "0..480", required: false, width: 3)
-      input(name: sKey(c, "delay2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
-            range: "0..59", required: false, width: 3)
-      paragraph "<b>Sensor Device 2 run time</b>: how long it then stays on; 0 runs the track's own cycle"
-      input(name: sKey(c, "run2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
-            range: "0..480", required: false, width: 3)
-      input(name: sKey(c, "run2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
-            range: "0..59", required: false, width: 3)
-    }
+    // Always there, as Sensor Device 1's are (2026-12-16: "I don't see delay or run").
+    paragraph "<b>Sensor Device 2 delay time</b>: how long after Sensor Device 2 is triggered the track or device " +
+              "turns on or off"
+    input(name: sKey(c, "delay2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
+          range: "0..480", required: false, width: 3)
+    input(name: sKey(c, "delay2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+          range: "0..59", required: false, width: 3)
+    paragraph "<b>Sensor Device 2 run time</b>: how long a track it turns on then stays on; 0 runs the track's own " +
+              "cycle. Off does not use it"
+    input(name: sKey(c, "run2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
+          range: "0..480", required: false, width: 3)
+    input(name: sKey(c, "run2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+          range: "0..59", required: false, width: 3)
     if (sSetting(c, "sensor2")) {
       paragraph "On turns the track or device on, after Sensor Device 2's delay, and leaves one already on as it is. " +
-                "Off turns it off. Toggle turns it off if it is on, and on if it is off. Sensor Device 2 can be the same " +
+                "Off turns it off, after the delay. Toggle turns it off if it is on, and on if it is off, each after the delay. Sensor Device 2 can be the same " +
                 "sensor as Sensor Device 1: its trigger then counts as Sensor Device 2's only while the channel holds."
     }
 
@@ -2920,10 +2929,10 @@ private void sensorToggles(int c) {
   if (stoppedBySensor(n)) {
     log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
   } else if (action == "off") {
-    if (phase(n) != "off") stopTrack(n, reason)
+    if (phase(n) != "off") offAfterDelay(c, n, reason)
     else log.info "${trackName(n)}: ${reason}, it is already off"
   } else if (on) {
-    if (action == "toggle") stopTrack(n, reason)
+    if (action == "toggle") offAfterDelay(c, n, reason)
     else log.info "${trackName(n)}: ${reason}, it is already on"
   } else if (masterIsOn()) {
     startDevice2(c, n, reason)
@@ -2960,6 +2969,24 @@ private Map device2Actions() {
 
 private String device2Action(int c) {
   return sSetting(c, "action2") ?: "toggle"
+}
+
+// Off after Sensor Device 2's delay (2026-12-16). A running track has its run end then, by making the rest of it a
+// sensor's run with nothing to go back to; anything else goes off at once.
+private void offAfterDelay(int c, int n, String reason) {
+  long delay = sensorSeconds(c, "delay2", 0)
+  if (delay == 0 || phase(n) != "running") {
+    stopTrack(n, reason)
+    return
+  }
+  long ran = (now() - ((saved(n, "phaseStarted") ?: now()) as Long)).intdiv(1000)
+  save(n, "beforeSensor", null)
+  save(n, "sensorRun", ran + delay)
+  save(n, "sensorFrom", c)
+  save(n, "sensorFromDevice", 2)
+  armPhaseTimer(n)
+  showTrack(n)
+  log.info "${trackName(n)}: turning off in ${duration(delay)} (${reason})"
 }
 
 // Hold (2026-12-16): the track carries on with what it is doing, and Sensor Device 1 is ignored until Device 2 is
