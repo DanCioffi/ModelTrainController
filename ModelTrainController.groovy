@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.34, also in appVersion() below. The driver has its own number.
+ * Version 2.2.35, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.34"
+  return "2.2.35"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2370,7 +2370,7 @@ private void removeSensor(int c) {
   }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
    "runSeconds", "afterCycle", "useHours", "fromTime", "toTime", "delay2Minutes", "delay2Seconds", "run2Minutes",
-   "run2Seconds"].each { app.removeSetting(sKey(c, it)) }
+   "run2Seconds", "action2"].each { app.removeSetting(sKey(c, it)) }
   [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
   atomicState[sKey(c, "done")] = null
   atomicState[sKey(c, "held")] = null
@@ -2439,11 +2439,16 @@ private void sensorSections(int c) {
     // Sensor Device 2 may be Sensor Device 1's own sensor (2026-12-16): its trigger is then Device 2's only while the
     // channel holds.
     input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor Device 2 (optional)",
-          description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
+          description: "Turns the Device this Sensor Controls On or Off, or Toggles its Power State", options: freeSensorChoices(c, 2),
           multiple: false, required: false, submitOnChange: true)
     if (sSetting(c, "sensor2")) {
       input(name: sKey(c, "name2"), type: "text", title: "Virtual name for Sensor Device 2",
             description: "Its virtual device is not added to dashboards", required: true, submitOnChange: true)
+      // On, Off or Toggle (2026-12-16); Toggle is what it always did.
+      input(name: sKey(c, "action2"), type: "enum", title: "When Sensor Device 2 is triggered",
+            options: device2Actions(), defaultValue: "toggle", multiple: false, required: true, submitOnChange: true)
+    }
+    if (sSetting(c, "sensor2") && device2Action(c) != "off") {
       paragraph "<b>Sensor Device 2 delay time</b>: how long after Sensor Device 2 turns the track or device on it does"
       input(name: sKey(c, "delay2Minutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
             range: "0..480", required: false, width: 3)
@@ -2454,9 +2459,11 @@ private void sensorSections(int c) {
             range: "0..480", required: false, width: 3)
       input(name: sKey(c, "run2Seconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
             range: "0..59", required: false, width: 3)
-      paragraph "Sensor Device 2 turns the track or device off if it is on, and on, after its delay, if it is off. It " +
-                "can be the same sensor as Sensor Device 1: its trigger then counts as Sensor Device 2's only while " +
-                "the channel holds."
+    }
+    if (sSetting(c, "sensor2")) {
+      paragraph "On turns the track or device on, after Sensor Device 2's delay, and leaves one already on as it is. " +
+                "Off turns it off. Toggle turns it off if it is on, and on if it is off. Sensor Device 2 can be the same " +
+                "sensor as Sensor Device 1: its trigger then counts as Sensor Device 2's only while the channel holds."
     }
 
     input(name: "sclose${c}".toString(), type: "button", title: "Close sensor #${c}")
@@ -2493,7 +2500,8 @@ private String sensorStatus(int c) {
           trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
   if (hasHours(c)) text += ". Only from " + sensorHours(c)
   if (afterCycleChoice(c) != "new") text += ". Triggered after that: " + afterCycleChoices()[afterCycleChoice(c)]
-  if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " turns it on or off"
+  if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " " + ["on": "turns it on", "off": "turns it off",
+                                                                         "toggle": "turns it on or off"][device2Action(c)]
   if (holding(c)) text += ". <b>Holding</b>, waiting for " + (sSetting(c, "name2") ?: "Sensor Device 2")
   return text
 }
@@ -2906,10 +2914,16 @@ private void sensorToggles(int c) {
     log.info "${sensorTitle(c)}: no longer holding (${reason})"
   }
   boolean ownWait = phase(n) == "delay" && saved(n, "sensorFrom") == c && saved(n, "sensorFromDevice") == 2
+  boolean on = phase(n) == "running" || ownWait
+  String action = device2Action(c)
   if (stoppedBySensor(n)) {
     log.info "${trackName(n)}: ${reason}, but it was stopped by ${stoppedByName(n)}"
-  } else if (phase(n) == "running" || ownWait) {
-    stopTrack(n, reason)
+  } else if (action == "off") {
+    if (phase(n) != "off") stopTrack(n, reason)
+    else log.info "${trackName(n)}: ${reason}, it is already off"
+  } else if (on) {
+    if (action == "toggle") stopTrack(n, reason)
+    else log.info "${trackName(n)}: ${reason}, it is already on"
   } else if (masterIsOn()) {
     startDevice2(c, n, reason)
   } else {
@@ -2937,6 +2951,14 @@ private void startDevice2(int c, int n, String reason) {
   } else {
     startRun(n, reason)
   }
+}
+
+private Map device2Actions() {
+  return ["on": "On", "off": "Off", "toggle": "Toggle"]
+}
+
+private String device2Action(int c) {
+  return sSetting(c, "action2") ?: "toggle"
 }
 
 // Hold (2026-12-16): the track carries on with what it is doing, and Sensor Device 1 is ignored until Device 2 is
