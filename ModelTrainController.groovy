@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.14, also in appVersion() below. The driver has its own number.
+ * Version 2.2.15, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.14"
+  return "2.2.15"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -63,9 +63,11 @@ def mainPage() {
       section {
         paragraph "<b>The tracks cannot run yet.</b> Add ModelTrainControllerTrackDriver.groovy and, for the " +
                   "sensors, ModelTrainControllerContactSensorDriver.groovy under Drivers Code on the hub, then come back " +
-                  "here and click Done."
+                  "here and click Save or Done."
       }
     }
+
+    saveSection("saveTop")
 
     section("<b>Master switch</b>") {
       input(name: "masterName", type: "text", title: "Name of the master switch",
@@ -110,7 +112,8 @@ def mainPage() {
       } else {
         paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
-      paragraph "Click <b>Done</b> to save. A new track gets its virtual switch, and can run, only after that."
+      paragraph "Click <b>Save</b> to save and stay here, or <b>Done</b> to save and close. A new track gets its virtual " +
+                "switch, and can run, only after that."
       // Asked for after a test install left a second set of virtual devices (2026-12-15). Two clicks, as it cannot be undone.
       if (tracks.any { setting(it, "name") || trackSwitch(it) }) {
         if (atomicState.confirmRemoveAll) {
@@ -172,7 +175,7 @@ def mainPage() {
       if (atomicState.confirmEverything) {
         paragraph "<b>Delete everything?</b> Every track is turned off. All tracks and sensors, with their settings, are " +
                   "deleted, and so is every virtual device of this app, the master switch included. Their tiles are taken " +
-                  "off every dashboard. A new master switch, off, is made when you next click Done. This cannot be undone."
+                  "off every dashboard. A new master switch, off, is made when you next click Save or Done. This cannot be undone."
         input(name: "confirmEverything", type: "button", title: "Yes, delete everything")
         input(name: "keepEverything", type: "button", title: "No, keep it all")
       } else {
@@ -189,8 +192,22 @@ def mainPage() {
       input(name: "logEnable", type: "bool", title: "Debug logging (turns itself off after 30 minutes)",
             defaultValue: false)
     }
+    saveSection("saveBottom")
     section {
       paragraph "Model Train Controller version ${appVersion()}"
+    }
+  }
+}
+
+// Hubitat draws Done itself and it cannot be renamed, so Save is a button of the page's own that does what Done does
+// and stays on the page; Done is then Save and Close (2026-12-15). At the top and the foot, so it is never far away.
+private void saveSection(String name) {
+  section {
+    if (app.getInstallationState() == "COMPLETE") {
+      input(name: name, type: "button", title: "Save")
+      if (atomicState.savedAt) paragraph "Saved ${new Date(atomicState.savedAt as Long).format('h:mm:ss a', location.timeZone)}"
+    } else {
+      paragraph "Click <b>Done</b> the first time, to install the app. After that, <b>Save</b> saves and stays here."
     }
   }
 }
@@ -199,7 +216,7 @@ private void dashboardSection(boolean tilesReady) {
   section("<b>Dashboards</b>") {
     if (!tilesReady) {
       paragraph "<b>The countdown tiles need OAuth.</b> On the hub open Apps Code, then Model Train Controller, " +
-                "choose OAuth, then Enable OAuth in App, and Update. Then open this page again and click Done."
+                "choose OAuth, then Enable OAuth in App, and Update. Then open this page again and click Save or Done."
     }
     Map found = dashboardsOnHub()
     if (found == null) {
@@ -212,7 +229,7 @@ private void dashboardSection(boolean tilesReady) {
       if (chosenDashboards().contains(newDashboard())) {
         input(name: "newDashboardName", type: "text", title: "Name of the new dashboard", required: true)
       }
-      paragraph "Dashboards are updated when you click Done. Other tiles already on them are not changed or removed. " +
+      paragraph "Dashboards are updated when you click Save or Done. Other tiles already on them are not changed or removed. " +
                 "These are the original Hubitat Dashboards, not Easy Dashboards."
     }
     (atomicState.dashboardResults ?: []).each { paragraph it }
@@ -345,6 +362,17 @@ def appButtonHandler(String button) {
     return
   }
   if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
+  // The page's values are saved before a button is handled, so this is Done without leaving.
+  if (button in ["saveTop", "saveBottom"]) {
+    // Saving closes what is open, as Done should. Save keeps the page as it was, so the open track and sensor stay open.
+    def openNow = atomicState.openTrack
+    def openSensorNow = atomicState.openSensor
+    updated()
+    if (trackList().contains(openNow as Integer)) atomicState.openTrack = openNow
+    if (sensorList().contains(openSensorNow as Integer)) atomicState.openSensor = openSensorNow
+    atomicState.savedAt = now()
+    return
+  }
   if (button == "add") {
     addTrack()
     return
@@ -444,7 +472,7 @@ private void removeEverything() {
   }
   // So the next master is named from the page, not from the one just deleted.
   atomicState.masterLabel = null
-  log.info "Everything deleted. Click Done to make a new master switch"
+  log.info "Everything deleted. Click Save or Done to make a new master switch"
 }
 
 private void removeTrack(int n) {
@@ -2036,7 +2064,7 @@ private String statusLine(int n) {
   String until = new Date(phaseEnds(n)).format("EEE h:mm a", location.timeZone)
   String text = "Off" + (saved(n, "offReason") ? " (" + saved(n, "offReason") + ")" : "") + ". " + cycleText(n)
   if (!trackComplete(n)) text = "Cannot run, it still needs " + whatIsMissing(n)
-  else if (!trackSwitch(n)) text = "<b>No virtual device yet.</b> Click Done to create it. If this stays, look in Logs"
+  else if (!trackSwitch(n)) text = "<b>No virtual device yet.</b> Click Save or Done to create it. If this stays, look in Logs"
   switch (phase(n)) {
     case "delay":
       text = "Delayed, starts " + until
@@ -2154,7 +2182,7 @@ private void sensorSections(int c) {
       input(name: sKey(c, "track"), type: "enum", title: "Track or device it controls", description: "Listed by virtual name",
             options: tracks, multiple: false, required: true, submitOnChange: true)
     } else {
-      paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Done first."
+      paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Save or Done first."
     }
 
     // Minutes and seconds side by side, each box labelled, under a heading of their own (2026-12-15). width is the
@@ -2208,7 +2236,7 @@ private boolean sensorComplete(int c) {
 private String sensorStatus(int c) {
   String text = c + ". " + sensorTitle(c) + ": "
   if (!sensorComplete(c)) return text + "cannot work yet, it still needs " + sensorMissing(c)
-  if (!sensorDevice(c, 1)) return text + "<b>No virtual device yet.</b> Click Done to create it. If this stays, look in Logs"
+  if (!sensorDevice(c, 1)) return text + "<b>No virtual device yet.</b> Click Save or Done to create it. If this stays, look in Logs"
   long delay = sensorSeconds(c, "delay", 0)
   text += sensorWord(realSensor(c, 1)) + ". " + (delay ? "After " + duration(delay) : "At once") + ", turns on " +
           trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
@@ -2545,7 +2573,7 @@ private String defaultMasterName() {
 }
 
 private String masterStatus() {
-  if (!masterSwitch()) return "created when you click Done"
+  if (!masterSwitch()) return "created when you click Save or Done"
   return masterIsOn() ? "On" : "Off"
 }
 
