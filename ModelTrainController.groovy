@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.10, also in appVersion() below. The driver has its own number.
+ * Version 2.2.11, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.10"
+  return "2.2.11"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -616,6 +616,13 @@ private void setUpTrack(int n) {
   }
   // Settled now, before the label is saved, as controlType takes a track without a saved label for a new one.
   save(n, "controlType", controlType(n))
+  if (setting(n, "startStatus") != startStatus(n)) {
+    // A track that was Delay kept a 5-minute Start Delay when it had none of its own; it keeps it as a number.
+    if (setting(n, "startStatus") == "Delay" && setting(n, "startDelayMinutes") == null) {
+      app.updateSetting(key(n, "startDelayMinutes"), [value: 5, type: "number"])
+    }
+    app.updateSetting(key(n, "startStatus"), [value: startStatus(n), type: "enum"])
+  }
   // Follow a change of device or control type. This first left alone a label that no longer matched the last name
   // given, and so did nothing for the owner's existing devices when Outlet was added (2026-12-14). A name changed here
   // now always wins. A label edited on the device's own page lasts until then, as nothing changed means no rename.
@@ -1905,8 +1912,12 @@ private String trackName(int n) {
   return setting(n, "name") ?: "Track " + n
 }
 
-// There is no start status any more (2026-12-15: "remove start status. Set them all to on in the code"). Every track
-// starts with the master, or its schedule, after its Start Delay.
+// Every track's start status is On, set here and not on the page (2026-12-15: "remove start status. Set them all to on
+// in the code", then "set all tracks to have a status to On"). It starts with the master, or its schedule, after its
+// Start Delay. setUpTrack writes On into the setting, so a track saved as Off, Delay or Not Set reads On too.
+private String startStatus(int n) {
+  return "On"
+}
 
 // For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
 // schedule, and the owner chose for it to have no longest run either.
