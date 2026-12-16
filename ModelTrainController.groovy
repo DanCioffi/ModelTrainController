@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.20, also in appVersion() below. The driver has its own number.
+ * Version 2.2.21, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.20"
+  return "2.2.21"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -748,7 +748,10 @@ private void warnOfRemovedDevices(int n) {
 def masterHandler(evt) {
   log.info "Master switch turned ${evt.value}"
   // A sensor's finished cycle belongs to the time the master was on: turned off or on, every sensor starts afresh.
-  sensorList().each { c -> atomicState[sKey(c, "done")] = null }
+  sensorList().each { c ->
+    atomicState[sKey(c, "done")] = null
+    atomicState[sKey(c, "held")] = null
+  }
   if (evt.value == "on") eachTrack("start") { n -> masterTurnedOn(n) }
   else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
   // Even a track that did nothing may have a different time to show: with the master off, no schedule is coming.
@@ -1773,6 +1776,8 @@ private void afterCycle(int c, int n, String reason) {
       }
       break
     case "stop":
+      // A train still over the sensor must not start it again (2026-12-16): sensor 1 is held until it opens.
+      atomicState[sKey(c, "held")] = true
       if (phase(n) != "off") stopTrack(n, reason + ", stopping the cycle")
       else log.info "${trackName(n)}: ${reason}, it is already off"
       break
@@ -2271,6 +2276,7 @@ private void removeSensor(int c) {
    "runSeconds", "afterCycle"].each { app.removeSetting(sKey(c, it)) }
   [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
   atomicState[sKey(c, "done")] = null
+  atomicState[sKey(c, "held")] = null
   atomicState.sensors = sensorList().findAll { it != c }
   atomicState.openSensor = 0
   log.info "${name}: removed"
@@ -2317,7 +2323,8 @@ private void sensorSections(int c) {
           description: "What sensor 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
           defaultValue: "new", multiple: false, required: true)
     paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
-              "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again."
+              "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again, " +
+              "except that after Stop the Cycle the sensor must first open: a train still over it does not run the track."
 
     input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
           description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
@@ -2615,6 +2622,7 @@ def sensorHandler(evt) {
       if (real?.id?.toString() != id) return
       showSensor(c, i)
       boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
+      if (i == 1 && !triggered) atomicState[sKey(c, "held")] = null
       if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
       // As with the tracks, one failure must not stop the rest.
       try {
@@ -2633,6 +2641,11 @@ private void sensorStarts(int c) {
   String reason = sSetting(c, "name1") + " was triggered"
   if (!masterIsOn()) {
     log.info "${trackName(n)}: ${reason}, but the master switch is off"
+    return
+  }
+  // Stopped by its own trigger and not yet opened: a contact may report closed again with the train still over it.
+  if (atomicState[sKey(c, "held")]) {
+    log.info "${trackName(n)}: ${reason}, but it stopped the cycle and has not opened since"
     return
   }
   // Its cycle is over: this trigger does what the owner chose for it. A new cycle is the normal trigger below.
