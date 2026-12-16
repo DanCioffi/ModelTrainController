@@ -99,7 +99,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
   `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, Dimmer as well
-  for a track with a level, and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Its background is sensor 1's own state: dark green triggered, dark red not, #347739 and #981919 (2026-12-16).
+  for a track with a level, and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Its background is sensor 1's own state: dark green triggered (#347739), red not (2026-12-16). Every red on
+  the tiles is the dashboard's own off-switch background, read from the layout's `customColors` into `atomicState.offRed`
+  by `noteOffColour`, #d32f2f until one is found.
   That page covers the whole tile, its title hidden by the CSS block and its name drawn by the page itself. A marked block in the dashboard's custom CSS wraps long names on those tiles,
   by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work.
 

@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.32, also in appVersion() below. The driver has its own number.
+ * Version 2.2.33, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.32"
+  return "2.2.33"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1164,7 +1164,7 @@ private String tileFrame(int n) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
-  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n)).hashCode().toString()
+  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed()).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/track/" + n + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
 }
@@ -1212,7 +1212,7 @@ def tileTurn() {
 def tilePage() {
   Integer n = requestedTrack()
   if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
-  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)))
+  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()))
 }
 
 private String tileHtml() {
@@ -1227,8 +1227,8 @@ private String tileHtml() {
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   #switch { position: relative; width: 84px; height: 42px; padding: 0; border: 2px solid #fff; border-radius: 23px;
-            background: #d32f2f; cursor: pointer; transition: background .2s; box-sizing: content-box; }
-  /* Red off and green on (2026-12-16; off was grey), the colours of the sensors' lights. */
+            background: OFF_RED; cursor: pointer; transition: background .2s; box-sizing: content-box; }
+  /* Red off and green on (2026-12-16; off was grey). The red is the dashboard's own for a switch that is off. */
   #switch[aria-checked=true] { background: #2e9e4f; }
   #switch:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
   #switch:disabled { opacity: .6; }
@@ -1458,6 +1458,7 @@ private String tileName(Map tile) {
 private List addToDashboard(String id, List addedBefore, List results) {
   Map dashboard = readDashboard(id)
   Map layout = readLayout(id, dashboard.token as String)
+  noteOffColour(layout)
   List tiles = layout.tiles as List
   List wanted = wantedTiles()
 
@@ -1576,6 +1577,25 @@ private int cellsFor(size, int gap) {
 private int wholeNumber(value, int otherwise) {
   String text = value?.toString()
   return text?.isInteger() ? text as Integer : otherwise
+}
+
+// Every red on the tiles is the red of a switch tile that is off (2026-12-16: "make all red colors the same as an off
+// actual switch red background"). That is the dashboard's own colour, from its Colors settings, which the layout keeps
+// in customColors as template, state and bgColor. Read whenever a dashboard is: the first with one is used, and the
+// tiles show their old red until then.
+private void noteOffColour(Map layout) {
+  def entry = (layout?.customColors ?: []).find { it instanceof Map && it.state?.toString() == "off" &&
+                                                 it.template?.toString()?.startsWith("switch") && it.bgColor }
+  // Only what a CSS colour is made of: the value goes into the tiles' pages.
+  String colour = entry?.bgColor?.toString()?.trim()
+  if (colour && colour ==~ /[#A-Za-z0-9(),.% ]+/ && atomicState.offRed != colour) {
+    atomicState.offRed = colour
+    eachTrack("recolour") { n -> showTrack(n) }
+  }
+}
+
+private String offRed() {
+  return atomicState.offRed ?: "#d32f2f"
 }
 
 // Every original Hubitat Dashboard on the hub as id: name, or null if they could not be read.
@@ -2606,7 +2626,7 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName).hashCode().toString()
+                    sensorDevice(c, 1)?.displayName + offRed()).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
          "?access_token=" + token + "&amp;v=" + version +
@@ -2650,7 +2670,7 @@ def sensorTileState() {
 def sensorTilePage() {
   Integer c = requestedSensor()
   if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
-  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)))
+  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)).replace("OFF_RED", offRed()))
 }
 
 // The word goes under the light as well as the colour, for anyone who cannot tell red from green.
@@ -2667,8 +2687,8 @@ private String sensorTileHtml() {
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
           text-align: center; white-space: normal; overflow-wrap: anywhere; }
-  #light { width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: #d32f2f;
-           box-shadow: 0 0 12px #d32f2f; transition: background .2s, box-shadow .2s; }
+  #light { width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: OFF_RED;
+           box-shadow: 0 0 12px OFF_RED; transition: background .2s, box-shadow .2s; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
@@ -2687,7 +2707,7 @@ private String sensorTileHtml() {
   var light = document.getElementById("light");
   var names = document.getElementById("name");
   var time = document.getElementById("time");
-  var looks = { running: ["#2e9e4f", "On", "Off"], delay: ["#f2c200", "Delay", "On"], off: ["#d32f2f", "Off", ""] };
+  var looks = { running: ["#2e9e4f", "On", "Off"], delay: ["#f2c200", "Delay", "On"], off: ["OFF_RED", "Off", ""] };
 
   function two(number) { return (number < 10 ? "0" : "") + number; }
 
@@ -2703,9 +2723,9 @@ private String sensorTileHtml() {
 
   function draw() {
     var look = looks[state.phase] || looks.off;
-    // The sensor itself: dark green while it is triggered, dark red while it is not, each 25 lighter than first asked
-    // for (2026-12-16).
-    document.body.style.background = state.triggered ? "#347739" : "#981919";
+    // The sensor itself: dark green while it is triggered, red while it is not (2026-12-16), that red the same as every
+    // other on the tiles.
+    document.body.style.background = state.triggered ? "#347739" : "OFF_RED";
     names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 12px " + look[0];
