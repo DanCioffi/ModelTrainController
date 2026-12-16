@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.11, also in appVersion() below. The driver has its own number.
+ * Version 2.2.12, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.11"
+  return "2.2.12"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2168,7 +2168,7 @@ private void sensorSections(int c) {
               "track or device is running, its run time starts over. The master switch must be on."
 
     input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
-          description: "Turns the track or device off if it is on, and on if it is off", options: freeSensorChoices(c, 2),
+          description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
           multiple: false, required: false, submitOnChange: true)
     if (sSetting(c, "sensor2")) {
       input(name: sKey(c, "name2"), type: "text", title: "Virtual name for sensor 2",
