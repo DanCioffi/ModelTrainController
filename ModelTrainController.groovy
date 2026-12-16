@@ -616,13 +616,8 @@ private void setUpTrack(int n) {
   }
   // Settled now, before the label is saved, as controlType takes a track without a saved label for a new one.
   save(n, "controlType", controlType(n))
-  if (setting(n, "startStatus") != startStatus(n)) {
-    // A track that was Delay kept a 5-minute Start Delay when it had none of its own; it keeps it as a number.
-    if (setting(n, "startStatus") == "Delay" && setting(n, "startDelayMinutes") == null) {
-      app.updateSetting(key(n, "startDelayMinutes"), [value: 5, type: "number"])
-    }
-    app.updateSetting(key(n, "startStatus"), [value: startStatus(n), type: "enum"])
-  }
+  // On whatever was set before, Delay included ("regardless of what is now set").
+  if (setting(n, "startStatus") != startStatus(n)) app.updateSetting(key(n, "startStatus"), [value: startStatus(n), type: "enum"])
   // Follow a change of device or control type. This first left alone a label that no longer matched the last name
   // given, and so did nothing for the owner's existing devices when Outlet was added (2026-12-14). A name changed here
   // now always wins. A label edited on the device's own page lasts until then, as nothing changed means no rename.
@@ -1745,10 +1740,9 @@ private long startDelaySeconds(int n) {
   return perpetual(n) ? 0 : minutes(n, "startDelayMinutes", unsetStartDelay(n)) * 60
 }
 
-// Start Delay was first asked for only with the status Delay, as 5 minutes. A track saved then keeps its 5: the old
-// setting is still read for that, though the page no longer shows it.
+// A Start Delay never entered is 0. It was 5 for a track set to Delay, until every track was set to On (2026-12-15).
 private long unsetStartDelay(int n) {
-  return setting(n, "startStatus") == "Delay" ? 5 : 0
+  return 0
 }
 
 // The default has to match the one shown on the page: a number the owner left as it was may never have been saved.
@@ -1914,7 +1908,7 @@ private String trackName(int n) {
 
 // Every track's start status is On, set here and not on the page (2026-12-15: "remove start status. Set them all to on
 // in the code", then "set all tracks to have a status to On"). It starts with the master, or its schedule, after its
-// Start Delay. setUpTrack writes On into the setting, so a track saved as Off, Delay or Not Set reads On too.
+// Start Delay. setUpTrack writes On into the setting over whatever a track was saved with: Off, Delay or Not Set.
 private String startStatus(int n) {
   return "On"
 }
