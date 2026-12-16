@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.22, also in appVersion() below. The driver has its own number.
+ * Version 2.2.23, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.22"
+  return "2.2.23"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -506,7 +506,7 @@ private void removeTrack(int n) {
     save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
-   "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom"].each { save(n, it, null) }
+   "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom", "stoppedBy"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -1153,7 +1153,7 @@ private String tileFrame(int n) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
-  String version = (phase(n) + masterIsOn() + next?.at + next?.to).hashCode().toString()
+  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedBySensor(n)).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/track/" + n + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
 }
@@ -1180,7 +1180,8 @@ private String tileJson(int n) {
   Map next = nextChange(n)
   // Time left rather than a time of day: the tablet's clock need not agree with the hub's.
   Long left = next ? (next.at as Long) - now() : null
-  return groovy.json.JsonOutput.toJson([on: phase(n) == "running", master: masterIsOn(), left: left, to: next?.to])
+  return groovy.json.JsonOutput.toJson([on: phase(n) == "running", master: masterIsOn(), left: left, to: next?.to,
+                                       stopped: stoppedBySensor(n)])
 }
 
 def tileState() {
@@ -1250,7 +1251,8 @@ private String tileHtml() {
 
   function draw() {
     button.setAttribute("aria-checked", state.on ? "true" : "false");
-    if (state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
+    if (state.stopped) time.textContent = "Stopped by Sensor";
+    else if (state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
     else time.textContent = state.master ? (state.on ? "On" : "Off") : "Master is off";
   }
 
@@ -1724,6 +1726,8 @@ private String phase(int n) {
 private void setPhase(int n, String name) {
   // The start goes first: read between the two writes, a new phase with an old start would look overdue.
   save(n, "phaseStarted", now())
+  // "Stopped by Sensor" on the tiles lasts until the track next changes phase, the master's off included.
+  save(n, "stoppedBy", null)
   save(n, "phase", name)
   // A sensor's times last for the one run it started.
   if (name == "off" || name == "resting") {
@@ -1743,6 +1747,16 @@ private void sensorRunEnds(int n) {
   Integer c = from == null ? null : from as Integer
   boolean ours = c != null && sensorList().contains(c) && controlledTrack(c) == n
   def real = ours ? realSensor(c, 1) : null
+  // Stop the Cycle stops it here (2026-12-16: "I set Sensor 1 to Stop. The device still cycled and restarted"): the
+  // track does not go back to its own cycle, and a train still over the sensor holds it until it opens.
+  if (ours && afterCycleChoice(c) == "stop") {
+    boolean still = real && isClosed(real)
+    stopTrack(n, sSetting(c, "name1") + "'s run is over, stopping the cycle")
+    atomicState[sKey(c, "done")] = null
+    atomicState[sKey(c, "held")] = still ? true : null
+    markStopped(n, c)
+    return
+  }
   if (ours && real && isClosed(real) && masterIsOn() && sensorInHours(c)) {
     afterCycle(c, n, sSetting(c, "name1") + " is still triggered")
     return
@@ -1755,6 +1769,16 @@ private void sensorRunEnds(int n) {
 // lets the track carry on with its own cycle, or stops the track. Used once; the trigger after that is a normal one.
 private String afterCycleChoice(int c) {
   return sSetting(c, "afterCycle") ?: "new"
+}
+
+// Shown on the track's tile and the sensor's as "Stopped by Sensor" until the track next changes phase.
+private void markStopped(int n, int c) {
+  save(n, "stoppedBy", c)
+  showTrack(n)
+}
+
+private boolean stoppedBySensor(int n) {
+  return phase(n) == "off" && saved(n, "stoppedBy") != null
 }
 
 private Map afterCycleChoices() {
@@ -1780,6 +1804,7 @@ private void afterCycle(int c, int n, String reason) {
       atomicState[sKey(c, "held")] = true
       if (phase(n) != "off") stopTrack(n, reason + ", stopping the cycle")
       else log.info "${trackName(n)}: ${reason}, it is already off"
+      markStopped(n, c)
       break
     default:
       if (saved(n, "beforeSensor") == null) {
@@ -2323,8 +2348,9 @@ private void sensorSections(int c) {
           description: "What sensor 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
           defaultValue: "new", multiple: false, required: true)
     paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
-              "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again, " +
-              "except that after Stop the Cycle the sensor must first open: a train still over it does not run the track."
+              "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again. " +
+              "Stop the Cycle turns the track off as soon as the sensor's run is over, and its tiles show Stopped by Sensor; " +
+              "a train still over the sensor does not run the track until the sensor opens."
 
     // Optional hours (2026-12-16). Outside them a trigger of either sensor is ignored; a cycle already under way
     // when they end runs to its end, as every run has its own off.
@@ -2545,9 +2571,14 @@ private String sensorTileFrame(int c) {
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
-  String version = (current + next?.at + next?.to).hashCode().toString()
+  String version = (current + next?.at + next?.to + sensorStopped(c)).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/sensor/" + c + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+}
+
+private boolean sensorStopped(int c) {
+  Integer n = controlledTrack(c)
+  return n != null && stoppedBySensor(n) && (saved(n, "stoppedBy") as Integer) == c
 }
 
 private Integer requestedSensor() {
@@ -2561,7 +2592,7 @@ private String sensorTileJson(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
-  return groovy.json.JsonOutput.toJson([phase: current, left: left])
+  return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c)])
 }
 
 def sensorTileState() {
@@ -2622,7 +2653,8 @@ private String sensorTileHtml() {
     light.style.background = look[0];
     light.style.boxShadow = "0 0 12px " + look[0];
     light.setAttribute("aria-label", look[1]);
-    time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
+    if (state.stopped) time.textContent = "Stopped by Sensor";
+    else time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
   }
 
   function ask() {
