@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.25, also in appVersion() below. The driver has its own number.
+ * Version 2.2.26, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,13 +48,20 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.25"
+  return "2.2.26"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
   boolean tilesReady = haveAccessToken()
+  // The hub does not say whether the page is newly opened or shown again after a change. Left without Done, by the
+  // back arrow, it has not been shown for a while when it is next opened: then it opens with everything closed.
+  if (now() - ((atomicState.pageShown ?: 0) as Long) > 10 * 60 * 1000) {
+    atomicState.openTrack = 0
+    atomicState.openSensor = 0
+  }
+  atomicState.pageShown = now()
   dynamicPage(name: "mainPage", title: "Model Train Controller ${appVersion()}".toString(), install: true, uninstall: true) {
     List tracks = trackList()
     int open = openTrack()
@@ -588,9 +595,10 @@ def initialize() {
       log.error "Could not set up ${sensorTitle(c)}: ${e.message}"
     }
   }
-  atomicState.openSensor = sensorList().find { !sensorComplete(it) } ?: 0
-  // Open the page on the list next time, unless there is a track still to finish.
-  atomicState.openTrack = trackList().find { !trackComplete(it) } ?: 0
+  // The page opens on the lists next time, every track and sensor closed (2026-12-16: "When the app opens from the app
+  // menu I want all tracks and sensors closed"). One still to finish says so in its line of the list.
+  atomicState.openSensor = 0
+  atomicState.openTrack = 0
   atomicState.confirmRemove = 0
 
   // On the minute, so a track scheduled for 7:00 starts at 7:00 and not at some second in the minute after it.
