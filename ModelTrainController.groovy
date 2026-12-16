@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.31, also in appVersion() below. The driver has its own number.
+ * Version 2.2.32, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.31"
+  return "2.2.32"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1227,7 +1227,8 @@ private String tileHtml() {
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   #switch { position: relative; width: 84px; height: 42px; padding: 0; border: 2px solid #fff; border-radius: 23px;
-            background: #5f6368; cursor: pointer; transition: background .2s; box-sizing: content-box; }
+            background: #d32f2f; cursor: pointer; transition: background .2s; box-sizing: content-box; }
+  /* Red off and green on (2026-12-16; off was grey), the colours of the sensors' lights. */
   #switch[aria-checked=true] { background: #2e9e4f; }
   #switch:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
   #switch:disabled { opacity: .6; }
