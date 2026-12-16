@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.28, also in appVersion() below. The driver has its own number.
+ * Version 2.2.29, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.28"
+  return "2.2.29"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1533,8 +1533,18 @@ private Map withWrappedNames(Map layout, Map names) {
   int to = css.indexOf(closing)
   if (from >= 0 && to > from) css = css.substring(0, from) + css.substring(to + closing.length())
 
+  // A sensor's light tile draws its name itself and fills the whole tile with its colour (2026-12-16: "the device name
+  // is not shown and the color doesn't fill the tile"): its title is hidden, and the boxes between the tile and the
+  // tile's page are not positioned, so the page covers the tile from edge to edge.
+  List sensorIds = sensorList().collect { sensorDevice(it, 1)?.id?.toString() }.findAll { it }
   List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
     String title = "#tile-" + tile.id + " .tile-title"
+    if (tile.device?.toString() in sensorIds && tile.template == "attribute") {
+      String tileId = "#tile-" + tile.id
+      return title + " { visibility: hidden !important; }\n" +
+        tileId + " { overflow: hidden !important; }\n" +
+        tileId + " .tile-contents, " + tileId + " .tile-primary { position: static !important; }"
+    }
     title + " { visibility: hidden !important; overflow: visible !important; }\n" +
       title + "::after { content: " + cssText(names[tile.device.toString()] as String) + " !important; " +
       "visibility: visible !important; position: absolute !important; left: 0 !important; right: 0 !important; " +
@@ -2588,9 +2598,12 @@ private String sensorTileFrame(int c) {
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
-  String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c)).hashCode().toString()
-  return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/sensor/" + c + "?access_token=" +
-         token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+  String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
+                    sensorDevice(c, 1)?.displayName).hashCode().toString()
+  // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
+  return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
+         "?access_token=" + token + "&amp;v=" + version +
+         "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>"
 }
 
 // What sensor 1 itself says now, closed or a relay on, read past the hub's cache: the tile's background shows it
@@ -2618,7 +2631,7 @@ private String sensorTileJson(int c) {
   Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c) ? sensorTitle(c) : null,
-                                        triggered: sensorTriggered(c)])
+                                        triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName])
 }
 
 def sensorTileState() {
@@ -2645,6 +2658,8 @@ private String sensorTileHtml() {
   html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+  #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
+          text-align: center; white-space: normal; overflow-wrap: anywhere; }
   #light { width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: #d32f2f;
            box-shadow: 0 0 12px #d32f2f; transition: background .2s, box-shadow .2s; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
@@ -2657,11 +2672,13 @@ private String sensorTileHtml() {
 <body>
 <div id="light" role="img" aria-label="Off"></div>
 <div id="time"></div>
+<div id="name"></div>
 <script>
   var state = SENSOR_STATE;
   var received = Date.now();
   var asked = Date.now();
   var light = document.getElementById("light");
+  var names = document.getElementById("name");
   var time = document.getElementById("time");
   var looks = { running: ["#2e9e4f", "On", "Off"], delay: ["#f2c200", "Delay", "On"], off: ["#d32f2f", "Off", ""] };
 
@@ -2679,8 +2696,10 @@ private String sensorTileHtml() {
 
   function draw() {
     var look = looks[state.phase] || looks.off;
-    // The sensor itself: dark green while it is triggered, dark red while it is not.
-    document.body.style.background = state.triggered ? "#1b5e20" : "#7f0000";
+    // The sensor itself: dark green while it is triggered, dark red while it is not, each 25 lighter than first asked
+    // for (2026-12-16).
+    document.body.style.background = state.triggered ? "#347739" : "#981919";
+    names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 12px " + look[0];
     light.setAttribute("aria-label", look[1]);
