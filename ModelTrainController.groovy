@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.19, also in appVersion() below. The driver has its own number.
+ * Version 2.2.20, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.19"
+  return "2.2.20"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -747,6 +747,8 @@ private void warnOfRemovedDevices(int n) {
 
 def masterHandler(evt) {
   log.info "Master switch turned ${evt.value}"
+  // A sensor's finished cycle belongs to the time the master was on: turned off or on, every sensor starts afresh.
+  sensorList().each { c -> atomicState[sKey(c, "done")] = null }
   if (evt.value == "on") eachTrack("start") { n -> masterTurnedOn(n) }
   else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
   // Even a track that did nothing may have a different time to show: with the master off, no schedule is coming.
@@ -1730,16 +1732,56 @@ private void setPhase(int n, String name) {
 }
 
 // A contact only reports when it changes, so a train stopped over the sensor sends nothing more once its cycle is done
-// (2026-12-15). At the end of the run, a sensor 1 still closed, or a relay still on, starts the cycle again: its delay,
-// then its run. Each run still has its own off, and the master's off ends it all.
-private boolean sensorCyclesAgain(int n) {
+// (2026-12-15). At the end of the run, a sensor 1 still closed, or a relay still on, counts as its next trigger and
+// does what the sensor's "After its cycle" says. Otherwise the track goes back to its own cycle, and the sensor is
+// marked done, so that its next trigger does the same. Each run still has its own off, and the master's off ends it all.
+private void sensorRunEnds(int n) {
   def from = saved(n, "sensorFrom")
-  if (from == null) return false
-  int c = from as Integer
-  def real = realSensor(c, 1)
-  if (!sensorList().contains(c) || controlledTrack(c) != n || !real || !isClosed(real) || !masterIsOn()) return false
-  startSensorCycle(c, n, sSetting(c, "name1") + " is still triggered")
-  return true
+  Integer c = from == null ? null : from as Integer
+  boolean ours = c != null && sensorList().contains(c) && controlledTrack(c) == n
+  def real = ours ? realSensor(c, 1) : null
+  if (ours && real && isClosed(real) && masterIsOn()) {
+    afterCycle(c, n, sSetting(c, "name1") + " is still triggered")
+    return
+  }
+  endSensorCycle(n)
+  if (ours) atomicState[sKey(c, "done")] = true
+}
+
+// The owner's choice per sensor (2026-12-16): once its delay and run are over, its next trigger starts a new cycle,
+// lets the track carry on with its own cycle, or stops the track. Used once; the trigger after that is a normal one.
+private String afterCycleChoice(int c) {
+  return sSetting(c, "afterCycle") ?: "new"
+}
+
+private Map afterCycleChoices() {
+  return ["new": "Start a New Cycle", "continue": "Continue the Last Cycle", "stop": "Stop the Cycle"]
+}
+
+private void afterCycle(int c, int n, String reason) {
+  atomicState[sKey(c, "done")] = null
+  switch (afterCycleChoice(c)) {
+    case "continue":
+      if (sensorRun(n) != null || saved(n, "sensorDelay") != null) {
+        endSensorCycle(n)
+      } else if (phase(n) != "off") {
+        log.info "${trackName(n)}: ${reason}, it carries on with its own cycle"
+      } else if (trackSwitch(n) && allowedNow(n)) {
+        beginTrack(n, reason + ", back to its own cycle")
+      } else {
+        log.info "${trackName(n)}: ${reason}, but it is outside its schedule"
+      }
+      break
+    case "stop":
+      if (phase(n) != "off") stopTrack(n, reason + ", stopping the cycle")
+      else log.info "${trackName(n)}: ${reason}, it is already off"
+      break
+    default:
+      if (saved(n, "beforeSensor") == null) {
+        save(n, "beforeSensor", [phase: phase(n), started: saved(n, "phaseStarted")])
+      }
+      startSensorCycle(c, n, reason)
+  }
 }
 
 // When a sensor's run is over the track goes back to where it was before the sensor took it over (2026-12-15: "reset to
@@ -1792,9 +1834,7 @@ private void endPhase(int n) {
       else stopTrack(n, "outside its schedule")
       break
     case "running":
-      if (sensorRun(n) != null) {
-        if (!sensorCyclesAgain(n)) endSensorCycle(n)
-      }
+      if (sensorRun(n) != null) sensorRunEnds(n)
       else if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
       else if (restSeconds(n) > 0 && allowedNow(n)) rest(n, "run time is over")
       else stopTrack(n, "run time is over")
@@ -2228,8 +2268,9 @@ private void removeSensor(int c) {
     }
   }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
-   "runSeconds"].each { app.removeSetting(sKey(c, it)) }
+   "runSeconds", "afterCycle"].each { app.removeSetting(sKey(c, it)) }
   [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
+  atomicState[sKey(c, "done")] = null
   atomicState.sensors = sensorList().findAll { it != c }
   atomicState.openSensor = 0
   log.info "${name}: removed"
@@ -2272,6 +2313,11 @@ private void sensorSections(int c) {
           range: "0..59", required: false, width: 3)
     paragraph "A contact sensor is triggered when it closes, a relay when it turns on. Triggered again while the " +
               "track or device is running, its run time starts over. The master switch must be on."
+    input(name: sKey(c, "afterCycle"), type: "enum", title: "After its cycle",
+          description: "What sensor 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
+          defaultValue: "new", multiple: false, required: true)
+    paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
+              "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again."
 
     input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
           description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
@@ -2313,6 +2359,7 @@ private String sensorStatus(int c) {
   long delay = sensorSeconds(c, "delay", 0)
   text += sensorWord(realSensor(c, 1)) + ". " + (delay ? "After " + duration(delay) : "At once") + ", turns on " +
           trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
+  if (afterCycleChoice(c) != "new") text += ". Triggered after that: " + afterCycleChoices()[afterCycleChoice(c)]
   if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " turns it on or off"
   return text
 }
@@ -2588,6 +2635,12 @@ private void sensorStarts(int c) {
     log.info "${trackName(n)}: ${reason}, but the master switch is off"
     return
   }
+  // Its cycle is over: this trigger does what the owner chose for it. A new cycle is the normal trigger below.
+  if (atomicState[sKey(c, "done")] && afterCycleChoice(c) != "new") {
+    afterCycle(c, n, reason)
+    return
+  }
+  atomicState[sKey(c, "done")] = null
   long run = sensorSeconds(c, "run", 1)
   if (phase(n) == "running") {
     // A run of the track's own is left as it was going to go. One of a sensor's starts its run time over.
