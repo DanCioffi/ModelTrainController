@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.9, also in appVersion() below. The driver has its own number.
+ * Version 2.2.10, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -45,7 +45,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.9"
+  return "2.2.10"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2147,15 +2147,18 @@ private void sensorSections(int c) {
       paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Done first."
     }
 
-    input(name: sKey(c, "delayMinutes"), type: "number", title: "Sensor 1 delay time (minutes)",
-          description: "How long after sensor 1 is triggered the track or device turns on", defaultValue: 0,
-          range: "0..1440", required: true)
-    input(name: sKey(c, "delaySeconds"), type: "number", title: "Sensor 1 delay time, seconds as well (optional)",
-          range: "0..59", required: false)
-    input(name: sKey(c, "runMinutes"), type: "number", title: "Sensor 1 run time (minutes)",
-          description: "How long it then stays on", defaultValue: 1, range: "0..1440", required: true)
-    input(name: sKey(c, "runSeconds"), type: "number", title: "Sensor 1 run time, seconds as well (optional)",
-          range: "0..59", required: false)
+    // Minutes and seconds side by side, each box labelled, under a heading of their own (2026-12-15). width is the
+    // hub's 12-column grid; a narrow screen stacks them.
+    paragraph "<b>Sensor 1 delay time</b>: how long after sensor 1 is triggered the track or device turns on"
+    input(name: sKey(c, "delayMinutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 0,
+          range: "0..480", required: true, width: 3)
+    input(name: sKey(c, "delaySeconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+          range: "0..59", required: false, width: 3)
+    paragraph "<b>Sensor 1 run time</b>: how long it then stays on"
+    input(name: sKey(c, "runMinutes"), type: "number", title: "Minutes (0 to 480)", defaultValue: 1,
+          range: "0..480", required: true, width: 3)
+    input(name: sKey(c, "runSeconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
+          range: "0..59", required: false, width: 3)
     paragraph "A contact sensor is triggered when it closes, a relay when it turns on. Triggered again while the " +
               "track or device is running, its run time starts over. The master switch must be on."
 
@@ -2211,7 +2214,10 @@ private String sensorWord(device) {
 private long sensorSeconds(int c, String name, long unsetMinutes) {
   def minutes = sSetting(c, name + "Minutes")
   def seconds = sSetting(c, name + "Seconds")
-  return (minutes == null ? unsetMinutes : minutes as Long) * 60 + (seconds == null ? 0 : seconds as Long)
+  // Held to the page's limits, 480 minutes and 59 seconds, should a value saved before them be larger.
+  long m = Math.max(0L, Math.min(480L, minutes == null ? unsetMinutes : minutes as Long))
+  long sec = Math.max(0L, Math.min(59L, seconds == null ? 0L : seconds as Long))
+  return m * 60 + sec
 }
 
 // Contact sensors and relays together, the app's own devices left out. A device in both lists counts as a contact sensor.
