@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.13, also in appVersion() below. The driver has its own number.
+ * Version 2.2.14, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.13"
+  return "2.2.14"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2321,22 +2321,33 @@ private void showSensor(int c, int i) {
   if (i == 1) showSensorLight(c)
 }
 
-// The light on sensor 1's dashboard tile (2026-12-15): red while the track it controls is off, yellow during its delay,
-// green while it is on, with the time left in the delay or the run under it ("if possible add a timer to each"). It
-// follows the track, whatever started it, so the light never shows a device off that is on. Like a track's tile it is a
-// small page of the app's own, so the browser counts the seconds and the hub sends an event only when the track changes.
+// The light on sensor 1's dashboard tile (2026-12-15): red until the sensor is triggered, yellow during the sensor's delay,
+// green during the sensor's run, with the time left in the delay or the run under it ("if possible add a timer to each").
+// It first followed the track whatever started it, and went yellow when the master's start began the track's own Start
+// Delay; it now shows only the sensor's own cycle. Like a track's tile it is a small page of the app's own, so the
+// browser counts the seconds and the hub sends an event only when the track changes.
 private void showSensorLight(int c) {
   def device = sensorDevice(c, 1)
   if (!device) return
   device.sendEvent(name: "tile", value: sensorTileFrame(c))
 }
 
+// The track's phase if the sensor started it, and "off" if it is off or running a cycle of its own.
+private String sensorPhase(int c) {
+  Integer n = controlledTrack(c)
+  if (n == null) return "off"
+  if (phase(n) == "delay" && saved(n, "sensorDelay") != null) return "delay"
+  if (phase(n) == "running" && sensorRun(n) != null) return "running"
+  return "off"
+}
+
 private String sensorTileFrame(int c) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   Integer n = controlledTrack(c)
-  Map next = n == null ? null : nextChange(n)
-  String version = ((n == null ? "off" : phase(n)) + next?.at + next?.to).hashCode().toString()
+  String current = sensorPhase(c)
+  Map next = current == "off" ? null : nextChange(n)
+  String version = (current + next?.at + next?.to).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/sensor/" + c + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
 }
@@ -2349,8 +2360,8 @@ private Integer requestedSensor() {
 // The phase, and the time left in it: a delay counts down to on, a run to off. A run with no end has no time.
 private String sensorTileJson(int c) {
   Integer n = controlledTrack(c)
-  String current = n == null ? "off" : phase(n)
-  Map next = current in ["delay", "running"] ? nextChange(n) : null
+  String current = sensorPhase(c)
+  Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([phase: current, left: left])
 }
