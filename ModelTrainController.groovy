@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.21, also in appVersion() below. The driver has its own number.
+ * Version 2.2.22, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.21"
+  return "2.2.22"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1743,7 +1743,7 @@ private void sensorRunEnds(int n) {
   Integer c = from == null ? null : from as Integer
   boolean ours = c != null && sensorList().contains(c) && controlledTrack(c) == n
   def real = ours ? realSensor(c, 1) : null
-  if (ours && real && isClosed(real) && masterIsOn()) {
+  if (ours && real && isClosed(real) && masterIsOn() && sensorInHours(c)) {
     afterCycle(c, n, sSetting(c, "name1") + " is still triggered")
     return
   }
@@ -2273,7 +2273,7 @@ private void removeSensor(int c) {
     }
   }
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
-   "runSeconds", "afterCycle"].each { app.removeSetting(sKey(c, it)) }
+   "runSeconds", "afterCycle", "useHours", "fromTime", "toTime"].each { app.removeSetting(sKey(c, it)) }
   [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
   atomicState[sKey(c, "done")] = null
   atomicState[sKey(c, "held")] = null
@@ -2326,6 +2326,16 @@ private void sensorSections(int c) {
               "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again, " +
               "except that after Stop the Cycle the sensor must first open: a train still over it does not run the track."
 
+    // Optional hours (2026-12-16). Outside them a trigger of either sensor is ignored; a cycle already under way
+    // when they end runs to its end, as every run has its own off.
+    input(name: sKey(c, "useHours"), type: "bool", title: "Only between certain times of day",
+          defaultValue: false, submitOnChange: true)
+    if (sSetting(c, "useHours")) {
+      input(name: sKey(c, "fromTime"), type: "time", title: "From", required: true, width: 3)
+      input(name: sKey(c, "toTime"), type: "time", title: "To", required: true, width: 3)
+      paragraph "Outside these hours the sensor's triggers are ignored. From later than To runs overnight."
+    }
+
     input(name: sKey(c, "sensor2"), type: "enum", title: "Sensor 2 (optional)",
           description: "Toggles the Power State of the Device this Sensor Controls", options: freeSensorChoices(c, 2),
           multiple: false, required: false, submitOnChange: true)
@@ -2366,6 +2376,7 @@ private String sensorStatus(int c) {
   long delay = sensorSeconds(c, "delay", 0)
   text += sensorWord(realSensor(c, 1)) + ". " + (delay ? "After " + duration(delay) : "At once") + ", turns on " +
           trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
+  if (hasHours(c)) text += ". Only from " + sensorHours(c)
   if (afterCycleChoice(c) != "new") text += ". Triggered after that: " + afterCycleChoices()[afterCycleChoice(c)]
   if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " turns it on or off"
   return text
@@ -2374,6 +2385,33 @@ private String sensorStatus(int c) {
 private String sensorWord(device) {
   if (isRelaySensor(device)) return device.displayName + " is " + (device.currentValue("switch") ?: "unknown")
   return device.displayName + " is " + (device.currentValue("contact") ?: "unknown")
+}
+
+private boolean hasHours(int c) {
+  return sSetting(c, "useHours") && sSetting(c, "fromTime") && sSetting(c, "toTime")
+}
+
+private int minuteOfDay(Date date) {
+  Calendar calendar = Calendar.getInstance(location.timeZone)
+  calendar.setTime(date)
+  return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
+}
+
+// From before To is a window within the day; From after To runs overnight; the same time for both means all day.
+private boolean sensorInHours(int c) {
+  if (!hasHours(c)) return true
+  int from = minuteOfDay(timeToday(sSetting(c, "fromTime"), location.timeZone))
+  int to = minuteOfDay(timeToday(sSetting(c, "toTime"), location.timeZone))
+  int at = minuteOfDay(new Date())
+  if (from == to) return true
+  return from < to ? (at >= from && at < to) : (at >= from || at < to)
+}
+
+private String sensorHours(int c) {
+  if (!hasHours(c)) return "all day"
+  return [sSetting(c, "fromTime"), sSetting(c, "toTime")].collect {
+    timeToday(it, location.timeZone).format("h:mm a", location.timeZone)
+  }.join(" to ")
 }
 
 private long sensorSeconds(int c, String name, long unsetMinutes) {
@@ -2624,6 +2662,10 @@ def sensorHandler(evt) {
       boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
       if (i == 1 && !triggered) atomicState[sKey(c, "held")] = null
       if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
+      if (!sensorInHours(c)) {
+        log.info "${sensorTitle(c)}: ${evt.displayName} was triggered outside its hours, ${sensorHours(c)}"
+        return
+      }
       // As with the tracks, one failure must not stop the rest.
       try {
         if (i == 1) sensorStarts(c)
