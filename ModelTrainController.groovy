@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.26, also in appVersion() below. The driver has its own number.
+ * Version 2.2.27, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.26"
+  return "2.2.27"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2359,7 +2359,7 @@ private void sensorSections(int c) {
           range: "0..480", required: true, width: 3)
     input(name: sKey(c, "runSeconds"), type: "number", title: "Seconds (0 to 59)", defaultValue: 0,
           range: "0..59", required: false, width: 3)
-    paragraph "A contact sensor is triggered when it closes, a relay when it turns on. Triggered again while the " +
+    paragraph "A contact sensor is triggered when it closes or a relay when it turns on. Triggered again while the " +
               "track or device is running, its run time starts over. The master switch must be on."
     input(name: sKey(c, "afterCycle"), type: "enum", title: "After its cycle",
           description: "What sensor 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
