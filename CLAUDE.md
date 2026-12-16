@@ -80,8 +80,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   the sensor's run ends, `endSensorCycle` puts the track back where it was, saved in `beforeSensor`: resting or in its
   Start Delay, timed from when that began; otherwise off (2026-12-15), and the sensor is marked done (`s3_done`).
   Its next trigger then does what its After its cycle setting says (2026-12-16): Start a New Cycle (the normal trigger),
-  Continue the Last Cycle (the track's own cycle: left alone if under way, begun if off) or Stop the Cycle (off); the
-  trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
+  Continue the Last Cycle (the track's own cycle: left alone if under way, begun if off) or Stop the Cycle (off, and sensor 1 is
+  held, `s3_held`, until it opens, so a train still over it never runs the track); the trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
   still on) when the run ends, as with a train stopped over it, counts as that next trigger: a contact sends nothing
   while it stays closed.
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
