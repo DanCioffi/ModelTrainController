@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.24, also in appVersion() below. The driver has its own number.
+ * Version 2.2.25, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.24"
+  return "2.2.25"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1225,6 +1225,9 @@ private String tileHtml() {
   #switch[aria-checked=true] #knob { left: 46px; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
+  /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
+  #time.long { font-size: 12px; line-height: 14px; white-space: normal; text-align: center; max-width: 95%;
+               overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -1251,6 +1254,7 @@ private String tileHtml() {
 
   function draw() {
     button.setAttribute("aria-checked", state.on ? "true" : "false");
+    time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else if (state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
     else time.textContent = state.master ? (state.on ? "On" : "Off") : "Master is off";
@@ -2628,6 +2632,9 @@ private String sensorTileHtml() {
            box-shadow: 0 0 12px #d32f2f; transition: background .2s, box-shadow .2s; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
+  /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
+  #time.long { font-size: 12px; line-height: 14px; white-space: normal; text-align: center; max-width: 95%;
+               overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -2658,6 +2665,7 @@ private String sensorTileHtml() {
     light.style.background = look[0];
     light.style.boxShadow = "0 0 12px " + look[0];
     light.setAttribute("aria-label", look[1]);
+    time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
   }
