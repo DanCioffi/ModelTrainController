@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.12, also in appVersion() below. The driver has its own number.
+ * Version 2.2.13, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -40,12 +40,15 @@ mappings {
   path("/track/:n") { action: [GET: "tilePage"] }
   path("/track/:n/state") { action: [GET: "tileState"] }
   path("/track/:n/turn/:to") { action: [POST: "tileTurn"] }
+  // A sensor's light, with its countdown (2026-12-15).
+  path("/sensor/:c") { action: [GET: "sensorTilePage"] }
+  path("/sensor/:c/state") { action: [GET: "sensorTileState"] }
 }
 
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.12"
+  return "2.2.13"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1006,6 +1009,8 @@ private void showTrack(int n) {
   track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
   if (devices(n).any { usesLevel(n, it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
   track.sendEvent(name: "tile", value: tileFrame(n))
+  // The lights of the sensors that control this track follow it.
+  sensorList().findAll { controlledTrack(it) == n }.each { c -> showSensorLight(c) }
 }
 
 // The track has one level and may have several dimmers. It shows the highest of them, and moving it sets them all.
@@ -1358,9 +1363,9 @@ private List wantedTiles() {
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
     if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
   }
-  // Only a sensor's first virtual device goes on a dashboard (2026-12-15).
+  // Only a sensor's first virtual device goes on a dashboard (2026-12-15), as its light: an Attribute tile of "tile".
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
-    wanted << [device: sensorDevice(c, 1).id.toString(), template: "contact"]
+    wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile"]
   }
   return wanted
 }
@@ -2313,6 +2318,129 @@ private void setUpSensor(int c) {
 private void showSensor(int c, int i) {
   def real = realSensor(c, i)
   if (real) sensorDevice(c, i)?.sendEvent(name: "contact", value: isClosed(real) ? "closed" : "open")
+  if (i == 1) showSensorLight(c)
+}
+
+// The light on sensor 1's dashboard tile (2026-12-15): red while the track it controls is off, yellow during its delay,
+// green while it is on, with the time left in the delay or the run under it ("if possible add a timer to each"). It
+// follows the track, whatever started it, so the light never shows a device off that is on. Like a track's tile it is a
+// small page of the app's own, so the browser counts the seconds and the hub sends an event only when the track changes.
+private void showSensorLight(int c) {
+  def device = sensorDevice(c, 1)
+  if (!device) return
+  device.sendEvent(name: "tile", value: sensorTileFrame(c))
+}
+
+private String sensorTileFrame(int c) {
+  String token = atomicState.accessToken
+  if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
+  Integer n = controlledTrack(c)
+  Map next = n == null ? null : nextChange(n)
+  String version = ((n == null ? "off" : phase(n)) + next?.at + next?.to).hashCode().toString()
+  return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/sensor/" + c + "?access_token=" +
+         token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+}
+
+private Integer requestedSensor() {
+  String c = params.c
+  return sensorList().find { it.toString() == c && sensorDevice(it, 1) }
+}
+
+// The phase, and the time left in it: a delay counts down to on, a run to off. A run with no end has no time.
+private String sensorTileJson(int c) {
+  Integer n = controlledTrack(c)
+  String current = n == null ? "off" : phase(n)
+  Map next = current in ["delay", "running"] ? nextChange(n) : null
+  Long left = next ? (next.at as Long) - now() : null
+  return groovy.json.JsonOutput.toJson([phase: current, left: left])
+}
+
+def sensorTileState() {
+  Integer c = requestedSensor()
+  if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
+  return render(status: 200, contentType: "application/json", data: sensorTileJson(c))
+}
+
+def sensorTilePage() {
+  Integer c = requestedSensor()
+  if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
+  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)))
+}
+
+// The word goes under the light as well as the colour, for anyone who cannot tell red from green.
+private String sensorTileHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sensor</title>
+<style>
+  html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+         font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+  #light { width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: #d32f2f;
+           box-shadow: 0 0 12px #d32f2f; transition: background .2s, box-shadow .2s; }
+  #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
+          font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div id="light" role="img" aria-label="Off"></div>
+<div id="time"></div>
+<script>
+  var state = SENSOR_STATE;
+  var received = Date.now();
+  var asked = Date.now();
+  var light = document.getElementById("light");
+  var time = document.getElementById("time");
+  var looks = { running: ["#2e9e4f", "On", "Off"], delay: ["#f2c200", "Delay", "On"], off: ["#d32f2f", "Off", ""] };
+
+  function two(number) { return (number < 10 ? "0" : "") + number; }
+
+  function clock(seconds) {
+    var hours = Math.floor(seconds / 3600);
+    var minutes = Math.floor(seconds / 60) % 60;
+    return (hours ? hours + ":" + two(minutes) : minutes) + ":" + two(seconds % 60);
+  }
+
+  function secondsLeft() {
+    return Math.max(0, Math.ceil((state.left - (Date.now() - received)) / 1000));
+  }
+
+  function draw() {
+    var look = looks[state.phase] || looks.off;
+    light.style.background = look[0];
+    light.style.boxShadow = "0 0 12px " + look[0];
+    light.setAttribute("aria-label", look[1]);
+    time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
+  }
+
+  function ask() {
+    asked = Date.now();
+    return fetch(location.pathname + "/state" + location.search, { cache: "no-store" })
+      .then(function (reply) {
+        if (!reply.ok) throw new Error(reply.status);
+        return reply.json();
+      })
+      .then(function (answer) {
+        state = answer;
+        received = Date.now();
+        draw();
+      });
+  }
+
+  // The dashboard reloads this page when the track changes. Asking as well covers a change it did not hear about:
+  // every 5 seconds once the time is up, otherwise once a minute.
+  setInterval(function () {
+    var wait = state.left != null && secondsLeft() === 0 ? 5000 : 60000;
+    if (!document.hidden && Date.now() - asked > wait) ask().catch(function () {});
+    draw();
+  }, 1000);
+  draw();
+</script>
+</body>
+</html>'''
 }
 
 def sensorHandler(evt) {

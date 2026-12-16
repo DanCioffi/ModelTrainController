@@ -86,7 +86,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
   `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, Dimmer as well
-  for a track with a level, and Contact for each sensor's first virtual device. A marked block in the dashboard's custom CSS wraps long names on those tiles,
+  for a track with a level, and for each sensor's first virtual device an Attribute tile of `tile`: a light, red off, yellow delay, green on, for the track it controls, counting down the delay and the run (2026-12-15). A marked block in the dashboard's custom CSS wraps long names on those tiles,
   by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
