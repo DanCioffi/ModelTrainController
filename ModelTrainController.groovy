@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.35, also in appVersion() below. The driver has its own number.
+ * Version 2.2.36, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.35"
+  return "2.2.36"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2382,6 +2382,15 @@ private void removeSensor(int c) {
 
 private void sensorSections(int c) {
   section("<b>Sensor #${c}</b>") {
+    // First, under the heading (2026-12-16). Picked by virtual name, the name the owner knows them by on the
+    // dashboards (2026-12-15).
+    Map tracks = trackChoices()
+    if (tracks) {
+      input(name: sKey(c, "track"), type: "enum", title: "Track or device it controls", description: "Listed by virtual name",
+            options: tracks, multiple: false, required: true, submitOnChange: true)
+    } else {
+      paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Save or Done first."
+    }
     Map first = freeSensorChoices(c, 1)
     if (first) {
       input(name: sKey(c, "sensor1"), type: "enum", title: "Sensor Device 1",
@@ -2394,14 +2403,6 @@ private void sensorSections(int c) {
           description: "The name of its virtual device, which is added to your dashboards", required: true,
           submitOnChange: true)
 
-    // Picked by virtual name, the name the owner knows them by on the dashboards (2026-12-15).
-    Map tracks = trackChoices()
-    if (tracks) {
-      input(name: sKey(c, "track"), type: "enum", title: "Track or device it controls", description: "Listed by virtual name",
-            options: tracks, multiple: false, required: true, submitOnChange: true)
-    } else {
-      paragraph "<b>No track or device has a virtual device yet.</b> Set one up above and click Save or Done first."
-    }
 
     // Minutes and seconds side by side, each box labelled, under a heading of their own (2026-12-15). width is the
     // hub's 12-column grid; a narrow screen stacks them.
