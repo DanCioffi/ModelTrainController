@@ -1,11 +1,11 @@
 {
   "packageName": "Model Train Controller",
   "author": "Dan Cioffi",
-  "version": "2.2.12",
+  "version": "2.2.13",
   "minimumHEVersion": "2.3.0",
   "dateReleased": "2026-12-15",
   "documentationLink": "https://github.com/DanCioffi/ModelTrainController",
-  "releaseNotes": "2.2.12: sensor 2's dropdown reads Toggles the Power State of the Device this Sensor Controls. 2.2.11: every track's start status is set to On. 2.2.10: sensor delay and run times as labelled minutes (0 to 480) and seconds (0 to 59) boxes side by side. 2.2.9: no Start status; every track starts with the master or its schedule, after its Start Delay. 2.2.8: Remove all tracks, Remove all sensors and Delete everything buttons, each with a confirmation; removing a track or sensor also takes its tiles off every dashboard. 2.2.6: the log names the devices a track turns on. 2.2.5: install through Hubitat Package Manager. 2.2.4: up to 200 tracks and sensors combined.",
+  "releaseNotes": "2.2.13 (contact sensor driver 1.2): a sensor's dashboard tile is a light, red off, yellow delay, green on, with a countdown of the delay and the on cycle. 2.2.12: sensor 2's dropdown reads Toggles the Power State of the Device this Sensor Controls. 2.2.11: every track's start status is set to On. 2.2.10: sensor delay and run times as labelled minutes (0 to 480) and seconds (0 to 59) boxes side by side. 2.2.9: no Start status; every track starts with the master or its schedule, after its Start Delay. 2.2.8: Remove all tracks, Remove all sensors and Delete everything buttons, each with a confirmation; removing a track or sensor also takes its tiles off every dashboard. 2.2.6: the log names the devices a track turns on. 2.2.5: install through Hubitat Package Manager. 2.2.4: up to 200 tracks and sensors combined.",
   "apps": [
     {
       "id": "06434959-9fc8-4307-bbed-bff912df3ac2",
