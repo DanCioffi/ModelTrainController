@@ -186,6 +186,9 @@ the raw GitHub URLs of the app and both drivers, and the app's `definition()` ha
 manifest up to date with every change: its `version` is the app's, `dateReleased` the day, and `releaseNotes` says
 what changed, so HPM offers the update. Its `id` values must never change, or HPM sees a different package.
 
+Every change also adds a row to `documents/RevisionHistory.docx` (2026-12-16): its version, the day and one sentence
+saying what changed, with the "As of" line under the title brought up to date, in the same commit.
+
 ## Safety
 
 These switches carry power to motors and transformers on a layout nobody is watching. An app bug
