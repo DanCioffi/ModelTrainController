@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.18, also in appVersion() below. The driver has its own number.
+ * Version 2.2.19, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.18"
+  return "2.2.19"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -506,7 +506,7 @@ private void removeTrack(int n) {
     save(n, "commandAt" + device.id, null)
   }
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
-   "controlType", "sensorDelay", "sensorRun", "beforeSensor"].each { save(n, it, null) }
+   "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -1725,7 +1725,21 @@ private void setPhase(int n, String name) {
     save(n, "sensorDelay", null)
     save(n, "sensorRun", null)
     save(n, "beforeSensor", null)
+    save(n, "sensorFrom", null)
   }
+}
+
+// A contact only reports when it changes, so a train stopped over the sensor sends nothing more once its cycle is done
+// (2026-12-15). At the end of the run, a sensor 1 still closed, or a relay still on, starts the cycle again: its delay,
+// then its run. Each run still has its own off, and the master's off ends it all.
+private boolean sensorCyclesAgain(int n) {
+  def from = saved(n, "sensorFrom")
+  if (from == null) return false
+  int c = from as Integer
+  def real = realSensor(c, 1)
+  if (!sensorList().contains(c) || controlledTrack(c) != n || !real || !isClosed(real) || !masterIsOn()) return false
+  startSensorCycle(c, n, sSetting(c, "name1") + " is still triggered")
+  return true
 }
 
 // When a sensor's run is over the track goes back to where it was before the sensor took it over (2026-12-15: "reset to
@@ -1743,6 +1757,7 @@ private void endSensorCycle(int n) {
   save(n, "sensorDelay", null)
   save(n, "sensorRun", null)
   save(n, "beforeSensor", null)
+  save(n, "sensorFrom", null)
   log.info "${trackName(n)}: the sensor's run time is over, back to its own cycle"
   // Its own wait may have run out while the sensor had it: then it goes straight on, with no off in between.
   if (now() >= phaseEnds(n)) {
@@ -1777,7 +1792,9 @@ private void endPhase(int n) {
       else stopTrack(n, "outside its schedule")
       break
     case "running":
-      if (sensorRun(n) != null) endSensorCycle(n)
+      if (sensorRun(n) != null) {
+        if (!sensorCyclesAgain(n)) endSensorCycle(n)
+      }
       else if (runIsCapped(n)) stopTrack(n, "reached the longest time a track may stay on")
       else if (restSeconds(n) > 0 && allowedNow(n)) rest(n, "run time is over")
       else stopTrack(n, "run time is over")
@@ -2579,17 +2596,24 @@ private void sensorStarts(int c) {
       return
     }
     save(n, "sensorRun", run)
+    save(n, "sensorFrom", c)
     startRun(n, reason + ", starting its run time over")
     return
   }
-  long delay = sensorSeconds(c, "delay", 0)
   // Where the track was, to go back to when the sensor is done with it. Kept from the first trigger, as a second during
   // the sensor's delay would otherwise record the sensor's own delay.
   if (saved(n, "beforeSensor") == null) {
     save(n, "beforeSensor", [phase: phase(n), started: saved(n, "phaseStarted")])
   }
+  startSensorCycle(c, n, reason)
+}
+
+// The sensor's delay, then its run. sensorFrom says which sensor it was, so the end of the run can look at it again.
+private void startSensorCycle(int c, int n, String reason) {
+  long delay = sensorSeconds(c, "delay", 0)
   save(n, "sensorDelay", delay)
-  save(n, "sensorRun", run)
+  save(n, "sensorRun", sensorSeconds(c, "run", 1))
+  save(n, "sensorFrom", c)
   if (delay > 0) {
     setPhase(n, "delay")
     armPhaseTimer(n)

@@ -78,7 +78,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   if not. A sensor never commands a device: it puts the track into its delay or running phase with its own
   times (`sensorDelay`, `sensorRun`, cleared when the track goes off or rests), so every off protects it. When
   the sensor's run ends, `endSensorCycle` puts the track back where it was, saved in `beforeSensor`: resting or in its
-  Start Delay, timed from when that began; otherwise off (2026-12-15).
+  Start Delay, timed from when that began; otherwise off (2026-12-15). Unless sensor 1 is still closed (a relay still on), as
+  with a train stopped over it: a contact sends nothing while it stays closed, so the cycle then starts again.
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
 - **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
   a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
