@@ -84,8 +84,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   held, `s3_held`, until it opens, so a train still over it never runs the track). Stop also acts at once when the
   sensor's run ends, rather than the track going back to its own cycle (2026-12-16), and both tiles show "Stopped by"
   and the sensor's name (`stoppedBy`). A track so stopped stays
-  stopped (2026-12-16): no sensor, schedule or hand at the device starts it, only the master turned off or on (which
-  clears `stoppedBy`) or its virtual device turned on (`setPhase` clears it on any phase but off); the trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
+  stopped (2026-12-16): no sensor or schedule starts it, only the master turned off or on (which
+  clears `stoppedBy`) or its virtual device or real device turned on (`setPhase` clears it on any phase but off); the trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
   still on) when the run ends, as with a train stopped over it, counts as that next trigger: a contact sends nothing
   while it stays closed.
   A sensor may have hours (2026-12-16, `s3_useHours`, `s3_fromTime`, `s3_toTime`, overnight if From is later):

@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.30, also in appVersion() below. The driver has its own number.
+ * Version 2.2.31, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.30"
+  return "2.2.31"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -828,10 +828,8 @@ def deviceHandler(evt) {
     // A report that was slow to arrive looks just like a hand on the switch, and must not start a train. If the
     // device really is on, the minute check turns it off.
     if (justCommanded(n, device)) return
-    if (stoppedBySensor(n)) {
-      log.info "${trackName(n)}: ${device.displayName} was turned on by hand, but it was stopped by ${stoppedByName(n)}, turning it off"
-      send(n, device, "off")
-    } else if (masterIsOn()) {
+    // Even when a sensor has stopped the track: the device's own page, or a hand at it, restarts it (2026-12-16).
+    if (masterIsOn()) {
       startRun(n, "${device.displayName} was turned on by hand")
     } else {
       log.info "${trackName(n)}: ${device.displayName} was turned on by hand with the master switch off, turning it off"
@@ -1800,8 +1798,8 @@ private String afterCycleChoice(int c) {
 }
 
 // Shown on the track's tile and the sensor's as "Stopped by" and the sensor's name. Until the master is turned off or on,
-// or the track's virtual device is turned on, nothing else starts it (2026-12-16: "it should not restart regardless of
-// successive triggers"): no sensor, no schedule and no hand at the device itself.
+// or the track's virtual device or its real device is turned on, nothing else starts it (2026-12-16: "it should not
+// restart regardless of successive triggers"): no sensor and no schedule.
 private void markStopped(int n, int c) {
   save(n, "stoppedBy", c)
   showTrack(n)
