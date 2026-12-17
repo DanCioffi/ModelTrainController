@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.42, also in appVersion() below. The driver has its own number.
+ * Version 2.2.43, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.42"
+  return "2.2.43"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2693,7 +2693,8 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion()).hashCode().toString()
+                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion() +
+                    sensorRunsTo(c, current, next?.to)).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
          "?access_token=" + token + "&amp;v=" + version +
@@ -2718,6 +2719,14 @@ private Integer requestedSensor() {
   return sensorList().find { it.toString() == c && sensorDevice(it, 1) }
 }
 
+// What Sensor Device 1's run counts down to (2026-12-17: "it should say 2:10 to <State After its Cycle>"): the choice
+// for its next trigger. A run of Device 2's only puts the track back, so it still counts down to Off.
+private String sensorRunsTo(int c, String current, String to) {
+  Integer n = controlledTrack(c)
+  if (current != "running" || n == null || saved(n, "sensorFromDevice") == 2) return to
+  return afterCycleChoices()[afterCycleChoice(c)] ?: to
+}
+
 // The phase, and the time left in it: a delay counts down to on, a run to off. A run with no end has no time.
 private String sensorTileJson(int c) {
   Integer n = controlledTrack(c)
@@ -2725,7 +2734,7 @@ private String sensorTileJson(int c) {
   // Only the sensor's own cycle is counted down (2026-12-17: the owner chose this over the track's next change).
   Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
-  return groovy.json.JsonOutput.toJson([phase: current, left: left, to: next?.to, master: masterIsOn(), stopped: sensorStopped(c) ? sensorTitle(c) : null,
+  return groovy.json.JsonOutput.toJson([phase: current, left: left, to: sensorRunsTo(c, current, next?.to), master: masterIsOn(), stopped: sensorStopped(c) ? sensorTitle(c) : null,
                                         triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName,
                                         holding: holding(c)])
 }
@@ -2764,6 +2773,8 @@ private String sensorTileHtml() {
   #time { font-size: 13px; font-weight: 500; min-height: 16px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
+  /* A countdown to a State After its Cycle such as Continue the Last Cycle (2026-12-17) wraps at the same size. */
+  #time.wrap { white-space: normal; text-align: center; max-width: 95%; line-height: 15px; }
   #time.long { font-size: 10px; line-height: 12px; white-space: normal; text-align: center; max-width: 95%;
                overflow-wrap: anywhere; }
 </style>
@@ -2802,7 +2813,7 @@ private String sensorTileHtml() {
     light.style.background = look[0];
     light.style.boxShadow = "0 0 6px " + look[0];
     light.setAttribute("aria-label", look[1]);
-    time.className = state.stopped ? "long" : "";
+    time.className = state.stopped ? "long" : (state.to && state.to.length > 4 ? "wrap" : "");
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else if (state.holding && state.phase === "off") time.textContent = "Holding";
     else if (state.left != null && state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
