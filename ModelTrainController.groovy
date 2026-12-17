@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.38, also in appVersion() below. The driver has its own number.
+ * Version 2.2.39, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.38"
+  return "2.2.39"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1181,7 +1181,7 @@ private String tileFrame(int n) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
-  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed()).hashCode().toString()
+  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed() + appVersion()).hashCode().toString()
   return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/track/" + n + "?access_token=" +
          token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
 }
@@ -1243,15 +1243,16 @@ private String tileHtml() {
   html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
   body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
-  #switch { position: relative; width: 84px; height: 42px; padding: 0; border: 2px solid #fff; border-radius: 23px;
+  /* Half the height it was (2026-12-17), and half the width to keep its shape. */
+  #switch { position: relative; width: 42px; height: 21px; padding: 0; border: 2px solid #fff; border-radius: 13px;
             background: OFF_RED; cursor: pointer; transition: background .2s; box-sizing: content-box; }
   /* Red off and green on (2026-12-16; off was grey). The red is the dashboard's own for a switch that is off. */
   #switch[aria-checked=true] { background: #2e9e4f; }
   #switch:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
   #switch:disabled { opacity: .6; }
-  #knob { position: absolute; top: 4px; left: 4px; width: 34px; height: 34px; border-radius: 50%; background: #fff;
+  #knob { position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff;
           transition: left .2s; }
-  #switch[aria-checked=true] #knob { left: 46px; }
+  #switch[aria-checked=true] #knob { left: 23px; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
@@ -2690,7 +2691,7 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName + offRed() + holding(c)).hashCode().toString()
+                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion()).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
          "?access_token=" + token + "&amp;v=" + version +
@@ -2752,8 +2753,9 @@ private String sensorTileHtml() {
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
           text-align: center; white-space: normal; overflow-wrap: anywhere; }
-  #light { width: 52px; height: 52px; border-radius: 50%; border: 2px solid #fff; background: OFF_RED;
-           box-shadow: 0 0 12px OFF_RED; transition: background .2s, box-shadow .2s; }
+  /* Half the size it was (2026-12-17). */
+  #light { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: OFF_RED;
+           box-shadow: 0 0 6px OFF_RED; transition: background .2s, box-shadow .2s; }
   #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
@@ -2793,7 +2795,7 @@ private String sensorTileHtml() {
     document.body.style.background = state.triggered ? "#347739" : "OFF_RED";
     names.textContent = state.name || "";
     light.style.background = look[0];
-    light.style.boxShadow = "0 0 12px " + look[0];
+    light.style.boxShadow = "0 0 6px " + look[0];
     light.setAttribute("aria-label", look[1]);
     time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
