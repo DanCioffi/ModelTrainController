@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.39, also in appVersion() below. The driver has its own number.
+ * Version 2.2.40, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.39"
+  return "2.2.40"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1241,7 +1241,9 @@ private String tileHtml() {
 <title>Track</title>
 <style>
   html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  /* Near the top of the tile, not its middle, with the text close under it and smaller (2026-12-17). */
+  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
+         padding-top: 8px; box-sizing: border-box;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   /* Half the height it was (2026-12-17), and half the width to keep its shape. */
   #switch { position: relative; width: 42px; height: 21px; padding: 0; border: 2px solid #fff; border-radius: 13px;
@@ -1253,10 +1255,10 @@ private String tileHtml() {
   #knob { position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff;
           transition: left .2s; }
   #switch[aria-checked=true] #knob { left: 23px; }
-  #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
+  #time { font-size: 13px; font-weight: 500; min-height: 16px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
-  #time.long { font-size: 12px; line-height: 14px; white-space: normal; text-align: center; max-width: 95%;
+  #time.long { font-size: 10px; line-height: 12px; white-space: normal; text-align: center; max-width: 95%;
                overflow-wrap: anywhere; }
 </style>
 </head>
@@ -2749,17 +2751,19 @@ private String sensorTileHtml() {
 <title>Sensor</title>
 <style>
   html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  /* Near the top of the tile, not its middle, with the text close under it and smaller (2026-12-17). */
+  body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
+         padding-top: 8px; box-sizing: border-box;
          font-family: Roboto, Arial, sans-serif; color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; }
   #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
           text-align: center; white-space: normal; overflow-wrap: anywhere; }
   /* Half the size it was (2026-12-17). */
   #light { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: OFF_RED;
            box-shadow: 0 0 6px OFF_RED; transition: background .2s, box-shadow .2s; }
-  #time { font-size: 18px; font-weight: 500; min-height: 22px; white-space: nowrap;
+  #time { font-size: 13px; font-weight: 500; min-height: 16px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
-  #time.long { font-size: 12px; line-height: 14px; white-space: normal; text-align: center; max-width: 95%;
+  #time.long { font-size: 10px; line-height: 12px; white-space: normal; text-align: center; max-width: 95%;
                overflow-wrap: anywhere; }
 </style>
 </head>
