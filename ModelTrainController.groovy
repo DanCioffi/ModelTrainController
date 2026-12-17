@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.49, also in appVersion() below. The driver has its own number.
+ * Version 2.2.50, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.49"
+  return "2.2.50"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1645,7 +1645,7 @@ private String colourPicker() {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code to choose the tiles' background colour."
   String url = "/apps/api/" + app.id + "/colour?access_token=" + token
-  return "<label style='display:flex;align-items:center;gap:10px'>Background colour of the track tiles " +
+  return "<label style='display:flex;align-items:center;gap:10px'>Background for Tracks and Devices Tiles " +
          "<input type='color' value='" + trackBlue() + "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
          "onchange=\"var note = document.getElementById('mtcColourNote'); note.textContent = 'Saving...'; " +
          "fetch('" + url + "&amp;c=' + encodeURIComponent(this.value), {method: 'POST'}).then(function (r) { " +
