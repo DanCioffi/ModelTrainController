@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.48, also in appVersion() below. The driver has its own number.
+ * Version 2.2.49, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -43,12 +43,14 @@ mappings {
   // A sensor's light, with its countdown (2026-12-15).
   path("/sensor/:c") { action: [GET: "sensorTilePage"] }
   path("/sensor/:c/state") { action: [GET: "sensorTileState"] }
+  // The colour picker on the app's page (2026-12-17).
+  path("/colour") { action: [POST: "tileColourChosen"] }
 }
 
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.48"
+  return "2.2.49"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -108,7 +110,9 @@ def mainPage() {
       }
     }
 
-    section("<b>Tracks</b>") {
+    section("<b>Tracks & Devices</b>") {
+      paragraph colourPicker()
+      if (atomicState.trackColour) input(name: "defaultColour", type: "button", title: "Back to the standard blue")
       tracks.each { n ->
         paragraph statusLine(n)
         if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
@@ -381,6 +385,10 @@ def appButtonHandler(String button) {
     return
   }
   if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
+  if (button == "defaultColour") {
+    setTileColour(null)
+    return
+  }
   if (button == "putTilesBack") {
     // Forgetting what was put on them makes the next update add whatever is missing. Nothing already there is doubled.
     atomicState.dashboardTiles = [:]
@@ -1182,7 +1190,7 @@ private String tileFrame(int n) {
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
   String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed() + appVersion() +
-                    trackSwitch(n)?.displayName).hashCode().toString()
+                    trackSwitch(n)?.displayName + trackBlue()).hashCode().toString()
   // Over the whole tile, as a sensor's is, so its blue fills it (2026-12-17: the dashboard's CSS alone left it grey).
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/track/" + n +
          "?access_token=" + token + "&amp;v=" + version +
@@ -1624,9 +1632,39 @@ private Map withWrappedNames(Map layout, Map names) {
   return css == (layout.customCSS ?: "").trim() ? layout : layout + [customCSS: css]
 }
 
+// The background of the tracks' tiles: the owner's choice from the page, or a medium blue (2026-12-17; lighter than the
+// first, #2b6cb0).
 private String trackBlue() {
-  // Lighter than the first, #2b6cb0 (2026-12-17).
-  return "#4a90d9"
+  String chosen = atomicState.trackColour
+  return chosen ?: "#4a90d9"
+}
+
+// Hubitat has no colour input, so this is the browser's own picker. It cannot write a setting: it sends the colour to the
+// app at once, and the tiles change with it. Done is still needed for the dashboards' Dimmer tiles, coloured by their CSS.
+private String colourPicker() {
+  String token = atomicState.accessToken
+  if (!token) return "Turn on OAuth for Model Train Controller in Apps Code to choose the tiles' background colour."
+  String url = "/apps/api/" + app.id + "/colour?access_token=" + token
+  return "<label style='display:flex;align-items:center;gap:10px'>Background colour of the track tiles " +
+         "<input type='color' value='" + trackBlue() + "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
+         "onchange=\"var note = document.getElementById('mtcColourNote'); note.textContent = 'Saving...'; " +
+         "fetch('" + url + "&amp;c=' + encodeURIComponent(this.value), {method: 'POST'}).then(function (r) { " +
+         "note.textContent = r.ok ? 'Saved. Click Done to colour Dimmer tiles too.' : 'Not saved'; })" +
+         ".catch(function () { note.textContent = 'Not saved'; });\">" +
+         "<span id='mtcColourNote' style='font-size:12px'></span></label>"
+}
+
+def tileColourChosen() {
+  String colour = params.c
+  if (!(colour ==~ /#[0-9a-fA-F]{6}/)) return render(status: 400, contentType: "text/plain", data: "Not a colour")
+  setTileColour(colour.toLowerCase())
+  return render(status: 200, contentType: "text/plain", data: "Saved")
+}
+
+private void setTileColour(String colour) {
+  atomicState.trackColour = colour
+  log.info "Track tiles' background colour is now ${trackBlue()}"
+  eachTrack("show") { n -> showTrack(n) }
 }
 
 // A name as a quoted CSS string. The characters that could end the string, or the style sheet, go in as their codes.
