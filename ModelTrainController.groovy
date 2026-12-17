@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.37, also in appVersion() below. The driver has its own number.
+ * Version 2.2.38, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.37"
+  return "2.2.38"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -775,6 +775,14 @@ def masterHandler(evt) {
   else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
   // Even a track that did nothing may have a different time to show: with the master off, no schedule is coming.
   eachTrack("show") { n -> showTrack(n) }
+  // Each sensor's virtual devices and tile: open with the master off, the device's own state with it on (2026-12-17).
+  sensorList().each { c ->
+    try {
+      [1, 2].each { i -> showSensor(c, i) }
+    } catch (Exception e) {
+      log.error "${sensorTitle(c)}: could not show its state: ${e.message}"
+    }
+  }
 }
 
 // --- Turned on or off by hand ----------------------------------------------------------------------------------
@@ -2650,7 +2658,8 @@ private void setUpSensor(int c) {
 
 private void showSensor(int c, int i) {
   def real = realSensor(c, i)
-  if (real) sensorDevice(c, i)?.sendEvent(name: "contact", value: isClosed(real) ? "closed" : "open")
+  // With the master off a sensor does not answer its device at all (2026-12-17): its virtual device stays open.
+  if (real) sensorDevice(c, i)?.sendEvent(name: "contact", value: masterIsOn() && isClosed(real) ? "closed" : "open")
   if (i == 1) showSensorLight(c)
 }
 
@@ -2692,7 +2701,7 @@ private String sensorTileFrame(int c) {
 // (2026-12-16: "based on the actual device state"), whatever the app is doing with the track.
 private boolean sensorTriggered(int c) {
   def real = realSensor(c, 1)
-  if (!real) return false
+  if (!real || !masterIsOn()) return false
   return isRelaySensor(real) ? real.currentValue("switch", true) == "on" : real.currentValue("contact", true) == "closed"
 }
 
@@ -2828,6 +2837,11 @@ def sensorHandler(evt) {
     def real = realSensor(c, slots[0])
     boolean triggered = isRelaySensor(real) ? evt.value == "on" : evt.value == "closed"
     if (slots.contains(1) && !triggered) atomicState[sKey(c, "held")] = null
+    // The master off (2026-12-17): the sensor ignores its device, Device 2's off and toggle included.
+    if (!masterIsOn()) {
+      if (triggered && logEnable) log.debug "${sensorTitle(c)}: ${evt.displayName} was triggered, ignored with the master switch off"
+      return
+    }
     if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
     if (!sensorInHours(c)) {
       log.info "${sensorTitle(c)}: ${evt.displayName} was triggered outside its hours, ${sensorHours(c)}"

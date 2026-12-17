@@ -93,6 +93,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   on. Device 2 may be Device 1's own sensor, subscribed once; its trigger is then Device 2's only while holding. Device
   2 does On, Off or Toggle (`s3_action2`, Toggle by default), and turns on after its own delay for its own run (`s3_delay2Minutes`, `s3_run2Minutes` and seconds;
   a run of 0 is the track's own run; its delay also comes before an off, by `offAfterDelay`), marked `sensorFromDevice` 2 so its end only puts the track back.
+  With the master off (2026-12-17) a sensor ignores its device altogether, Device 2 included, and its virtual device and
+  tile show it open; `masterHandler` shows every sensor again when the master changes.
   A sensor may have hours (2026-12-16, `s3_useHours`, `s3_fromTime`, `s3_toTime`, overnight if From is later):
   outside them both its sensors' triggers are ignored, and a cycle under way runs to its end.
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
