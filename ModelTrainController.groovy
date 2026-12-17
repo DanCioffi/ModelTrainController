@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.44, also in appVersion() below. The driver has its own number.
+ * Version 2.2.45, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.44"
+  return "2.2.45"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1181,9 +1181,12 @@ private String tileFrame(int n) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
-  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed() + appVersion()).hashCode().toString()
-  return "<div style='height:100%;width:100%'><iframe src='/apps/api/" + app.id + "/track/" + n + "?access_token=" +
-         token + "&amp;v=" + version + "' style='height:100%;width:100%;border:none'></iframe></div>"
+  String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed() + appVersion() +
+                    trackSwitch(n)?.displayName).hashCode().toString()
+  // Over the whole tile, as a sensor's is, so its blue fills it (2026-12-17: the dashboard's CSS alone left it grey).
+  return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/track/" + n +
+         "?access_token=" + token + "&amp;v=" + version +
+         "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>"
 }
 
 // Asked for from the page and nowhere else: the hub saves the token in state, which must not be mixed with the
@@ -1209,7 +1212,7 @@ private String tileJson(int n) {
   // Time left rather than a time of day: the tablet's clock need not agree with the hub's.
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([on: phase(n) == "running", master: masterIsOn(), left: left, to: next?.to,
-                                       stopped: stoppedByName(n)])
+                                       stopped: stoppedByName(n), name: trackSwitch(n)?.displayName])
 }
 
 def tileState() {
@@ -1229,7 +1232,7 @@ def tileTurn() {
 def tilePage() {
   Integer n = requestedTrack()
   if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
-  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()))
+  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", trackBlue()))
 }
 
 private String tileHtml() {
@@ -1241,6 +1244,10 @@ private String tileHtml() {
 <title>Track</title>
 <style>
   html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; }
+  /* A medium blue (2026-12-17), drawn by the page itself so it fills the tile. */
+  body { background: TRACK_BLUE; }
+  #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
+          text-align: center; white-space: normal; overflow-wrap: anywhere; }
   /* Near the top of the tile, not its middle, with the text close under it and smaller (2026-12-17). */
   body { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px;
          padding-top: 8px; box-sizing: border-box;
@@ -1265,12 +1272,14 @@ private String tileHtml() {
 <body>
 <button id="switch" type="button" role="switch" aria-checked="false" aria-label="Track"><span id="knob"></span></button>
 <div id="time"></div>
+<div id="name"></div>
 <script>
   var state = TRACK_STATE;
   var received = Date.now();
   var asked = Date.now();
   var button = document.getElementById("switch");
   var time = document.getElementById("time");
+  var names = document.getElementById("name");
 
   function two(number) { return (number < 10 ? "0" : "") + number; }
 
@@ -1286,6 +1295,7 @@ private String tileHtml() {
 
   function draw() {
     button.setAttribute("aria-checked", state.on ? "true" : "false");
+    names.textContent = state.name || "";
     time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else if (state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
@@ -1566,9 +1576,10 @@ private Map withWrappedNames(Map layout, Map names) {
   List trackIds = trackList().collect { trackSwitch(it)?.id?.toString() }.findAll { it }
   List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
     String title = "#tile-" + tile.id + " .tile-title"
-    String blue = tile.device?.toString() in trackIds ? "#tile-" + tile.id + " { background-color: " + trackBlue() +
-                                                        " !important; }\n" : ""
-    if (tile.device?.toString() in sensorIds && tile.template == "attribute") {
+    String blue = tile.device?.toString() in trackIds ? "#tile-" + tile.id + ", #tile-" + tile.id + " .tile-contents { background: " +
+                                                        trackBlue() + " !important; }\n" : ""
+    // A track's countdown tile is its own page now, as a sensor's light is, and is laid out the same way (2026-12-17).
+    if ((tile.device?.toString() in sensorIds || tile.device?.toString() in trackIds) && tile.template == "attribute") {
       String tileId = "#tile-" + tile.id
       return title + " { visibility: hidden !important; }\n" +
         tileId + " { overflow: hidden !important; }\n" +
