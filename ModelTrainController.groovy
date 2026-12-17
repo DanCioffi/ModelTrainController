@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.40, also in appVersion() below. The driver has its own number.
+ * Version 2.2.41, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.40"
+  return "2.2.41"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1808,7 +1808,7 @@ private void setPhase(int n, String name) {
 
 // A contact only reports when it changes, so a train stopped over the sensor sends nothing more once its cycle is done
 // (2026-12-15). At the end of the run, a sensor 1 still closed, or a relay still on, counts as its next trigger and
-// does what the sensor's "After its cycle" says. Otherwise the track goes back to its own cycle, and the sensor is
+// does what the sensor's "State After its Cycle" says. Otherwise the track goes back to its own cycle, and the sensor is
 // marked done, so that its next trigger does the same. Each run still has its own off, and the master's off ends it all.
 private void sensorRunEnds(int n) {
   def from = saved(n, "sensorFrom")
@@ -2437,7 +2437,7 @@ private void sensorSections(int c) {
           range: "0..59", required: false, width: 3)
     paragraph "A contact sensor is triggered when it closes or a relay when it turns on. Triggered again while the " +
               "track or device is running, its run time starts over. The master switch must be on."
-    input(name: sKey(c, "afterCycle"), type: "enum", title: "After its cycle",
+    input(name: sKey(c, "afterCycle"), type: "enum", title: "State After its Cycle",
           description: "What Sensor Device 1's next trigger does once its delay and run are over", options: afterCycleChoices(),
           defaultValue: "new", multiple: false, required: true)
     paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
@@ -2691,7 +2691,7 @@ private String sensorTileFrame(int c) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
-  Map next = current == "off" ? null : nextChange(n)
+  Map next = n == null ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
                     sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion()).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
@@ -2722,9 +2722,10 @@ private Integer requestedSensor() {
 private String sensorTileJson(int c) {
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
-  Map next = current == "off" ? null : nextChange(n)
+  // With no cycle of its own under way, the track's next change (2026-12-17: "A sensor should say X to <status>").
+  Map next = n == null ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
-  return groovy.json.JsonOutput.toJson([phase: current, left: left, stopped: sensorStopped(c) ? sensorTitle(c) : null,
+  return groovy.json.JsonOutput.toJson([phase: current, left: left, to: next?.to, master: masterIsOn(), stopped: sensorStopped(c) ? sensorTitle(c) : null,
                                         triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName,
                                         holding: holding(c)])
 }
@@ -2778,7 +2779,7 @@ private String sensorTileHtml() {
   var light = document.getElementById("light");
   var names = document.getElementById("name");
   var time = document.getElementById("time");
-  var looks = { running: ["#2e9e4f", "On", "Off"], delay: ["#f2c200", "Delay", "On"], off: ["OFF_RED", "Off", ""] };
+  var looks = { running: ["#2e9e4f", "On"], delay: ["#f2c200", "Delay"], off: ["OFF_RED", "Off"] };
 
   function two(number) { return (number < 10 ? "0" : "") + number; }
 
@@ -2804,7 +2805,8 @@ private String sensorTileHtml() {
     time.className = state.stopped ? "long" : "";
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else if (state.holding && state.phase === "off") time.textContent = "Holding";
-    else time.textContent = state.left != null && look[2] ? clock(secondsLeft()) + " to " + look[2] : look[1];
+    else if (state.left != null && state.to) time.textContent = clock(secondsLeft()) + " to " + state.to;
+    else time.textContent = state.master ? look[1] : "Master is off";
   }
 
   function ask() {
