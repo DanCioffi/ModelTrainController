@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.45, also in appVersion() below. The driver has its own number.
+ * Version 2.2.46, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.45"
+  return "2.2.46"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1581,7 +1581,9 @@ private Map withWrappedNames(Map layout, Map names) {
     // A track's countdown tile is its own page now, as a sensor's light is, and is laid out the same way (2026-12-17).
     if ((tile.device?.toString() in sensorIds || tile.device?.toString() in trackIds) && tile.template == "attribute") {
       String tileId = "#tile-" + tile.id
-      return title + " { visibility: hidden !important; }\n" +
+      // A track's tile is blue behind the page as well, with no padding, so no strip of grey is left at its top or bottom.
+      String edge = tile.device?.toString() in trackIds ? tileId + " { padding: 0 !important; }\n" : ""
+      return blue + edge + title + " { visibility: hidden !important; }\n" +
         tileId + " { overflow: hidden !important; }\n" +
         tileId + " .tile-contents, " + tileId + " .tile-primary { position: static !important; }"
     }
@@ -1598,7 +1600,8 @@ private Map withWrappedNames(Map layout, Map names) {
 }
 
 private String trackBlue() {
-  return "#2b6cb0"
+  // Lighter than the first, #2b6cb0 (2026-12-17).
+  return "#4a90d9"
 }
 
 // A name as a quoted CSS string. The characters that could end the string, or the style sheet, go in as their codes.
