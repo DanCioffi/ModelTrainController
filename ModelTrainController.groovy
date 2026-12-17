@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.47, also in appVersion() below. The driver has its own number.
+ * Version 2.2.48, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.47"
+  return "2.2.48"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1293,7 +1293,30 @@ private String tileHtml() {
     return Math.max(0, Math.ceil((state.left - (Date.now() - received)) / 1000));
   }
 
+  // The dashboard's own tile around this page (2026-12-17): its grey still showed on the right and bottom, past the box
+  // the page is in. The page and the dashboard are both the hub's, so the page can reach its tile and colour it, and
+  // let itself cover the tile. Done on every draw, as the dashboard may set the tile's style again. Where the
+  // dashboard is elsewhere, as with a cloud link, the browser refuses, and the dashboard's CSS has to do.
+  function fillTile(colour) {
+    try {
+      var frame = window.frameElement;
+      var tile = frame && frame.closest(".tile");
+      if (!tile) return;
+      tile.style.setProperty("position", "relative", "important");
+      tile.style.setProperty("padding", "0", "important");
+      tile.style.setProperty("background", colour, "important");
+      tile.style.setProperty("box-shadow", "none", "important");
+      tile.style.setProperty("border-color", colour, "important");
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
+        box.style.setProperty("position", "static", "important");
+      });
+      var title = tile.querySelector(".tile-title");
+      if (title) title.style.setProperty("visibility", "hidden", "important");
+    } catch (e) {}
+  }
+
   function draw() {
+    fillTile("TRACK_BLUE");
     button.setAttribute("aria-checked", state.on ? "true" : "false");
     names.textContent = state.name || "";
     time.className = state.stopped ? "long" : "";
@@ -2828,11 +2851,34 @@ private String sensorTileHtml() {
     return Math.max(0, Math.ceil((state.left - (Date.now() - received)) / 1000));
   }
 
+  // The dashboard's own tile around this page (2026-12-17): its grey still showed on the right and bottom, past the box
+  // the page is in. The page and the dashboard are both the hub's, so the page can reach its tile and colour it, and
+  // let itself cover the tile. Done on every draw, as the dashboard may set the tile's style again. Where the
+  // dashboard is elsewhere, as with a cloud link, the browser refuses, and the dashboard's CSS has to do.
+  function fillTile(colour) {
+    try {
+      var frame = window.frameElement;
+      var tile = frame && frame.closest(".tile");
+      if (!tile) return;
+      tile.style.setProperty("position", "relative", "important");
+      tile.style.setProperty("padding", "0", "important");
+      tile.style.setProperty("background", colour, "important");
+      tile.style.setProperty("box-shadow", "none", "important");
+      tile.style.setProperty("border-color", colour, "important");
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
+        box.style.setProperty("position", "static", "important");
+      });
+      var title = tile.querySelector(".tile-title");
+      if (title) title.style.setProperty("visibility", "hidden", "important");
+    } catch (e) {}
+  }
+
   function draw() {
     var look = looks[state.phase] || looks.off;
     // The sensor itself: dark green while it is triggered, red while it is not (2026-12-16), that red the same as every
     // other on the tiles.
     document.body.style.background = state.triggered ? "#347739" : "OFF_RED";
+    fillTile(state.triggered ? "#347739" : "OFF_RED");
     names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 6px " + look[0];

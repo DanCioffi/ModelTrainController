@@ -112,7 +112,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   That page covers the whole tile, its title hidden by the CSS block and its name drawn by the page itself. A marked block in the dashboard's custom CSS wraps long names on those tiles,
   by hiding the title and drawing the name again in `::after`; allowing the title itself to wrap did not work. The same block makes every tile of a
   track's virtual device a medium blue, `trackBlue()` (2026-12-17); the countdown tile's page draws the blue and its
-  name itself and covers the tile, as a sensor's does, since the CSS alone left it grey.
+  name itself and covers the tile, as a sensor's does, since the CSS alone left it grey. The page also colours its own tile from inside (`fillTile`, 2026-12-17),
+  as the page and the dashboard are both the hub's; the CSS is for when the browser refuses that.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
 way. Keep it to these rules: only ever add, except that the tiles of the app's own deleted virtual devices are
