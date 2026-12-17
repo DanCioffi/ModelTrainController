@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.46, also in appVersion() below. The driver has its own number.
+ * Version 2.2.47, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.46"
+  return "2.2.47"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1582,7 +1582,9 @@ private Map withWrappedNames(Map layout, Map names) {
     if ((tile.device?.toString() in sensorIds || tile.device?.toString() in trackIds) && tile.template == "attribute") {
       String tileId = "#tile-" + tile.id
       // A track's tile is blue behind the page as well, with no padding, so no strip of grey is left at its top or bottom.
-      String edge = tile.device?.toString() in trackIds ? tileId + " { padding: 0 !important; }\n" : ""
+      // A grey line was still left on its right and bottom (2026-12-17): the tile's own border or shadow, now blue or none.
+      String edge = tile.device?.toString() in trackIds ? tileId + " { padding: 0 !important; border-color: " + trackBlue() +
+                                                          " !important; box-shadow: none !important; outline: none !important; }\n" : ""
       return blue + edge + title + " { visibility: hidden !important; }\n" +
         tileId + " { overflow: hidden !important; }\n" +
         tileId + " .tile-contents, " + tileId + " .tile-primary { position: static !important; }"
