@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.43, also in appVersion() below. The driver has its own number.
+ * Version 2.2.44, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.43"
+  return "2.2.44"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1562,15 +1562,19 @@ private Map withWrappedNames(Map layout, Map names) {
   // is not shown and the color doesn't fill the tile"): its title is hidden, and the boxes between the tile and the
   // tile's page are not positioned, so the page covers the tile from edge to edge.
   List sensorIds = sensorList().collect { sensorDevice(it, 1)?.id?.toString() }.findAll { it }
+  // Every tile of a track's virtual device is a medium blue (2026-12-17), whatever the dashboard's colours for its state.
+  List trackIds = trackList().collect { trackSwitch(it)?.id?.toString() }.findAll { it }
   List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
     String title = "#tile-" + tile.id + " .tile-title"
+    String blue = tile.device?.toString() in trackIds ? "#tile-" + tile.id + " { background-color: " + trackBlue() +
+                                                        " !important; }\n" : ""
     if (tile.device?.toString() in sensorIds && tile.template == "attribute") {
       String tileId = "#tile-" + tile.id
       return title + " { visibility: hidden !important; }\n" +
         tileId + " { overflow: hidden !important; }\n" +
         tileId + " .tile-contents, " + tileId + " .tile-primary { position: static !important; }"
     }
-    title + " { visibility: hidden !important; overflow: visible !important; }\n" +
+    blue + title + " { visibility: hidden !important; overflow: visible !important; }\n" +
       title + "::after { content: " + cssText(names[tile.device.toString()] as String) + " !important; " +
       "visibility: visible !important; position: absolute !important; left: 0 !important; right: 0 !important; " +
       "bottom: 0 !important; padding: 0 4px 2px !important; text-align: center !important; " +
@@ -1580,6 +1584,10 @@ private Map withWrappedNames(Map layout, Map names) {
   css = css.trim()
   if (rules) css = (css ? css + "\n\n" : "") + opening + "\n" + rules.join("\n") + "\n" + closing
   return css == (layout.customCSS ?: "").trim() ? layout : layout + [customCSS: css]
+}
+
+private String trackBlue() {
+  return "#2b6cb0"
 }
 
 // A name as a quoted CSS string. The characters that could end the string, or the style sheet, go in as their codes.
