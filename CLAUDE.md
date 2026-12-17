@@ -79,7 +79,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   times (`sensorDelay`, `sensorRun`, cleared when the track goes off or rests), so every off protects it. When
   the sensor's run ends, `endSensorCycle` puts the track back where it was, saved in `beforeSensor`: resting or in its
   Start Delay, timed from when that began; otherwise off (2026-12-15), and the sensor is marked done (`s3_done`).
-  Its next trigger then does what its After its cycle setting says (2026-12-16): Start a New Cycle (the normal trigger),
+  Its next trigger then does what its State After its Cycle setting says (2026-12-16): Start a New Cycle (the normal trigger),
   Continue the Last Cycle (the track's own cycle: left alone if under way, begun if off) or Stop the Cycle (off, and sensor 1 is
   held, `s3_held`, until it opens, so a train still over it never runs the track). Stop also acts at once when the
   sensor's run ends, rather than the track going back to its own cycle (2026-12-16), and both tiles show "Stopped by"
@@ -88,7 +88,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   clears `stoppedBy`) or its virtual device or real device turned on (`setPhase` clears it on any phase but off); the trigger after that is normal again, and the master turned off or on clears the mark. Sensor 1 still closed (a relay
   still on) when the run ends, as with a train stopped over it, counts as that next trigger: a contact sends nothing
   while it stays closed.
-  On the page the two are Sensor Device 1 and 2 (2026-12-16). A fourth After its cycle choice, Hold (`s3_holding`):
+  On the page the two are Sensor Device 1 and 2 (2026-12-16). A fourth State After its Cycle choice, Hold (`s3_holding`):
   the track goes back to its own cycle and Device 1 is ignored until Device 2 is triggered, or the master turned off or
   on. Device 2 may be Device 1's own sensor, subscribed once; its trigger is then Device 2's only while holding. Device
   2 does On, Off or Toggle (`s3_action2`, Toggle by default), and turns on after its own delay for its own run (`s3_delay2Minutes`, `s3_run2Minutes` and seconds;
@@ -106,7 +106,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
   `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, Dimmer as well
-  for a track with a level, and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Its background is sensor 1's own state: dark green triggered (#347739), red not (2026-12-16). Every red on
+  for a track with a level, and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). With no cycle of its own under way, its text is the track's next change, "4:59 to On", as on the track's tile (2026-12-17). Its background is sensor 1's own state: dark green triggered (#347739), red not (2026-12-16). Every red on
   the tiles is the dashboard's own off-switch background, read from the layout's `customColors` into `atomicState.offRed`
   by `noteOffColour`, #d32f2f until one is found.
   That page covers the whole tile, its title hidden by the CSS block and its name drawn by the page itself. A marked block in the dashboard's custom CSS wraps long names on those tiles,
