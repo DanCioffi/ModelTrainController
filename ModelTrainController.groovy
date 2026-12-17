@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.41, also in appVersion() below. The driver has its own number.
+ * Version 2.2.42, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,7 +48,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.41"
+  return "2.2.42"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2691,7 +2691,7 @@ private String sensorTileFrame(int c) {
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
-  Map next = n == null ? null : nextChange(n)
+  Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
                     sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion()).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
@@ -2722,8 +2722,8 @@ private Integer requestedSensor() {
 private String sensorTileJson(int c) {
   Integer n = controlledTrack(c)
   String current = sensorPhase(c)
-  // With no cycle of its own under way, the track's next change (2026-12-17: "A sensor should say X to <status>").
-  Map next = n == null ? null : nextChange(n)
+  // Only the sensor's own cycle is counted down (2026-12-17: the owner chose this over the track's next change).
+  Map next = current == "off" ? null : nextChange(n)
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([phase: current, left: left, to: next?.to, master: masterIsOn(), stopped: sensorStopped(c) ? sensorTitle(c) : null,
                                         triggered: sensorTriggered(c), name: sensorDevice(c, 1)?.displayName,
