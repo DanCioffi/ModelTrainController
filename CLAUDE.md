@@ -114,7 +114,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   tiles colour themselves from inside (`fillTile`, 2026-12-17), as the page and the dashboard are both the hub's, in
   `trackBlue()` and `sensorColour()`, chosen by browser colour pickers at the top of Tracks & Devices and of Sensors (Hubitat has
   no colour input) that post to the `/colour` mapping. The CSS block sets no colour (2026-12-18): its rules go by tile
-  number, which moving or deleting tiles can change, and the owner wants only these tiles coloured, not the master or others.
+  number, which moving or deleting tiles can change, and the owner wants only these tiles coloured, not the master or others. `fillTile` also colours the same device's other tiles on the
+  dashboard, such as a track's Dimmer tile, found by the name in their titles (2026-12-18). A device's tile counts as
+  present whatever template it has been given (`tileKind`: the app's page or a control), so Put back adds no second one.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
 way. Keep it to these rules: only ever add, except that the tiles of the app's own deleted virtual devices are
