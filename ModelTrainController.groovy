@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.55, also in appVersion() below. The driver has its own number.
+ * Version 2.2.56, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.55"
+  return "2.2.56"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1629,24 +1629,21 @@ private Map withWrappedNames(Map layout, Map names) {
   // is not shown and the color doesn't fill the tile"): its title is hidden, and the boxes between the tile and the
   // tile's page are not positioned, so the page covers the tile from edge to edge.
   List sensorIds = sensorList().collect { sensorDevice(it, 1)?.id?.toString() }.findAll { it }
-  // Every tile of a track's virtual device is a medium blue (2026-12-17), whatever the dashboard's colours for its state.
   List trackIds = trackList().collect { trackSwitch(it)?.id?.toString() }.findAll { it }
   List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
     String title = "#tile-" + tile.id + " .tile-title"
-    String blue = tile.device?.toString() in trackIds ? "#tile-" + tile.id + ", #tile-" + tile.id + " .tile-contents { background: " +
-                                                        trackBlue() + " !important; }\n" : ""
+    // No colour is set here any more (2026-12-18: "I only want my virtual devices, not including the master switch, to be
+    // in my colors. I want the other devices in their own colors"). These rules go by the tile's number, which is
+    // only right until tiles are moved or deleted, so a colour could land on someone else's tile. The track and
+    // sensor tiles colour themselves from inside, by fillTile, which needs no number.
     // A track's countdown tile is its own page now, as a sensor's light is, and is laid out the same way (2026-12-17).
     if ((tile.device?.toString() in sensorIds || tile.device?.toString() in trackIds) && tile.template == "attribute") {
       String tileId = "#tile-" + tile.id
-      // A track's tile is blue behind the page as well, with no padding, so no strip of grey is left at its top or bottom.
-      // A grey line was still left on its right and bottom (2026-12-17): the tile's own border or shadow, now blue or none.
-      String edge = tile.device?.toString() in trackIds ? tileId + " { padding: 0 !important; border-color: " + trackBlue() +
-                                                          " !important; box-shadow: none !important; outline: none !important; }\n" : ""
-      return blue + edge + title + " { visibility: hidden !important; }\n" +
+      return title + " { visibility: hidden !important; }\n" +
         tileId + " { overflow: hidden !important; }\n" +
         tileId + " .tile-contents, " + tileId + " .tile-primary { position: static !important; }"
     }
-    blue + title + " { visibility: hidden !important; overflow: visible !important; }\n" +
+    title + " { visibility: hidden !important; overflow: visible !important; }\n" +
       title + "::after { content: " + cssText(names[tile.device.toString()] as String) + " !important; " +
       "visibility: visible !important; position: absolute !important; left: 0 !important; right: 0 !important; " +
       "bottom: 0 !important; padding: 0 4px 2px !important; text-align: center !important; " +
@@ -1666,7 +1663,7 @@ private String trackBlue() {
 }
 
 // Hubitat has no colour input, so this is the browser's own picker. It cannot write a setting: it sends the colour to the
-// app at once, and the tiles change with it. Done is still needed for the dashboards' Dimmer tiles, coloured by their CSS.
+// app at once, and the tiles change with it. Only the app's own countdown and sensor tiles take it (2026-12-18).
 // One for the tracks and one for the sensors (2026-12-17).
 private String colourPicker(String kind) {
   String token = atomicState.accessToken
@@ -1680,7 +1677,7 @@ private String colourPicker(String kind) {
          "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
          "onchange=\"var note = document.getElementById('" + note + "'); note.textContent = 'Saving...'; " +
          "fetch('" + url + "&amp;c=' + encodeURIComponent(this.value), {method: 'POST'}).then(function (r) { " +
-         "note.textContent = r.ok ? '" + (sensors ? "Saved." : "Saved. Click Done to colour Dimmer tiles too.") +
+         "note.textContent = r.ok ? '" + "Saved." +
          "' : 'Not saved'; })" +
          ".catch(function () { note.textContent = 'Not saved'; });\">" +
          "<span id='" + note + "' style='font-size:12px'></span></label>"
