@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.56, also in appVersion() below. The driver has its own number.
+ * Version 2.2.57, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.56"
+  return "2.2.57"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1338,6 +1338,14 @@ private String tileHtml() {
       });
       var title = tile.querySelector(".tile-title");
       if (title) title.style.setProperty("visibility", "hidden", "important");
+      // The same device's other tiles on this dashboard, such as a track's Dimmer tile (2026-12-18: "Color the dimmer
+      // tiles too"), found by the device's name in their titles: a tile's number can change, its title does not.
+      var name = (state.name || "").trim();
+      if (!name) return;
+      Array.prototype.forEach.call(tile.ownerDocument.querySelectorAll(".tile"), function (other) {
+        var heading = other === tile ? null : other.querySelector(".tile-title");
+        if (heading && heading.textContent.trim() === name) other.style.setProperty("background", colour, "important");
+      });
     } catch (e) {}
   }
 
@@ -1532,6 +1540,10 @@ private String tileName(Map tile) {
   return tile.device + ":" + tile.template + ":" + (tile.templateExtra ?: "")
 }
 
+private String tileKind(Map tile) {
+  return tile.device + ":" + (tile.template == "attribute" && tile.templateExtra == "tile" ? "page" : "control")
+}
+
 // Adds what is missing and returns the names of all the tiles ever added there. One the owner has since deleted is on
 // that list, and so is not put back.
 private List addToDashboard(String id, List addedBefore, List results) {
@@ -1557,9 +1569,11 @@ private List addToDashboard(String id, List addedBefore, List results) {
     if (lost) throw new IllegalStateException("the hub did not keep devices ${lost.join(', ')} on it, check its settings")
   }
 
-  List present = tiles.collect { tileName([device: it.device?.toString(), template: it.template,
+  // A tile counts as there whatever template the owner has since given it (2026-12-18: Put back tiles added a second
+  // master tile, its first given another template). The app's own page is one kind, any control another.
+  List present = tiles.collect { tileKind([device: it.device?.toString(), template: it.template,
                                            templateExtra: it.template == "attribute" ? it.templateExtra : ""]) }
-  List fresh = wanted.findAll { !present.contains(tileName(it)) && !addedBefore.contains(tileName(it)) }
+  List fresh = wanted.findAll { !present.contains(tileKind(it)) && !addedBefore.contains(tileName(it)) }
   Map changed = fresh ? withTiles(layout, fresh) : layout
   changed = withWrappedNames(changed, virtualDeviceNames())
   if (fresh || changed.customCSS != layout.customCSS) {
@@ -2958,6 +2972,14 @@ private String sensorTileHtml() {
       });
       var title = tile.querySelector(".tile-title");
       if (title) title.style.setProperty("visibility", "hidden", "important");
+      // The same device's other tiles on this dashboard, such as a track's Dimmer tile (2026-12-18: "Color the dimmer
+      // tiles too"), found by the device's name in their titles: a tile's number can change, its title does not.
+      var name = (state.name || "").trim();
+      if (!name) return;
+      Array.prototype.forEach.call(tile.ownerDocument.querySelectorAll(".tile"), function (other) {
+        var heading = other === tile ? null : other.querySelector(".tile-title");
+        if (heading && heading.textContent.trim() === name) other.style.setProperty("background", colour, "important");
+      });
     } catch (e) {}
   }
 
