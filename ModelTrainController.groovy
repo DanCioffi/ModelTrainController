@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.60, also in appVersion() below. The driver has its own number.
+ * Version 2.2.61, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.60"
+  return "2.2.61"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -778,7 +778,7 @@ private void resumeAfterSave(int n) {
   // Ticking the box is asking for the track to run. Only then, or one turned off by hand would start at every Done.
   boolean newlyPerpetual = perpetual(n) && !saved(n, "wasPerpetual")
   save(n, "wasPerpetual", perpetual(n))
-  if (newlyPerpetual && phase(n) != "running" && masterIsOn() && trackSwitch(n) && !stoppedBySensor(n)) {
+  if (newlyPerpetual && phase(n) != "running" && masterIsOn() && trackSwitch(n) && !stoppedBySensor(n) && !heldBySensor(n)) {
     startRun(n, "now perpetual")
     return
   }
@@ -1218,7 +1218,7 @@ private Map nextChange(int n) {
 // The next time the track will start by itself: when the master's start time comes round, when its own schedule begins,
 // or for a track with both, when the two first overlap.
 private Long nextStart(int n) {
-  if (stateOff(n)) return null
+  if (stateOff(n) || heldBySensor(n)) return null
   long delay = startDelaySeconds(n) * 1000
   List windows = hasSchedule(n) ? (-1..8).collect { windowOn(n, it) }.findAll { it != null } : []
 
@@ -2021,10 +2021,11 @@ private void sensorRunEnds(int n) {
     return
   }
   def real = ours ? realSensor(c, 1) : null
+  // Hold turns the track off and waits (2026-12-18: "it's still firing after the 1st sensor completes its Delay and Run
+  // cycles when it Holds"). It first went back to its own cycle, which turned it on again.
   if (ours && afterCycleChoice(c) == "hold") {
-    endSensorCycle(n)
     atomicState[sKey(c, "done")] = null
-    startHold(c, n)
+    startHold(c, n, sSetting(c, "name1") + "'s run is over")
     return
   }
   // Stop the Cycle stops it here (2026-12-16: "I set Sensor 1 to Stop. The device still cycled and restarted"): the
@@ -2087,7 +2088,7 @@ private void afterCycle(int c, int n, String reason) {
       }
       break
     case "hold":
-      startHold(c, n)
+      startHold(c, n, reason)
       break
     case "stop":
       // A train still over the sensor must not start it again (2026-12-16): sensor 1 is held until it opens.
@@ -2280,7 +2281,7 @@ private void checkWindow(int n) {
     save(n, "windowOpen", true)
     armWindowEnd(n)
     // A track already started by hand keeps going; the window's end will stop it.
-    if (phase(n) == "off" && !stoppedBySensor(n)) beginTrack(n, "schedule began")
+    if (phase(n) == "off" && !stoppedBySensor(n) && !heldBySensor(n)) beginTrack(n, "schedule began")
   } else if (wasOpen && !isOpen) {
     save(n, "windowOpen", false)
     stopTrack(n, "schedule ended")
@@ -2657,8 +2658,8 @@ private void sensorSections(int c) {
     paragraph "Still triggered when its run ends, as with a train stopped over it, counts as that next trigger. Continue " +
               "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again. " +
               "Stop the Cycle turns the track off as soon as the sensor's run is over, and its tiles show Stopped by and the sensor's name; " +
-              "a train still over the sensor does not run the track until the sensor opens. Hold leaves the track doing " +
-              "whatever it is doing and waits: Sensor Device 1 is ignored until Sensor Device 2 is triggered. With Hold and a " +
+              "a train still over the sensor does not run the track until the sensor opens. Hold turns the track off " +
+              "and keeps it off, without going back to its own cycle, until Sensor Device 2 is triggered, you turn it on, or the master switch is turned off and on. With Hold and a " +
               "Sensor Device 2, Sensor Device 1 runs once and does nothing more until Sensor Device 2 has been triggered and its delay and run are over."
 
     // Sensor Device 2 may be Sensor Device 1's own sensor (2026-12-16): its trigger is then Device 2's only while the
@@ -3231,10 +3232,11 @@ private void offAfterDelay(int c, int n, String reason) {
   log.info "${trackName(n)}: turning off in ${duration(delay)} (${reason})"
 }
 
-// Hold (2026-12-16): the track carries on with what it is doing, and Sensor Device 1 is ignored until Device 2 is
+// Hold (2026-12-16): the track goes off and stays off (2026-12-18), and Sensor Device 1 is ignored until Device 2 is
 // triggered. The master turned off or on ends it too.
 private boolean holding(int c) {
-  return atomicState[sKey(c, "holding")] == true
+  // Changing the setting away from Hold ends it as well, or the track would stay held with nothing on the page to say so.
+  return atomicState[sKey(c, "holding")] == true && afterCycleChoice(c) == "hold"
 }
 
 // With Hold and a Sensor Device 2, the two make one cycle (2026-12-18: "don't fire it again until after the 2nd sensor is
@@ -3246,8 +3248,15 @@ private boolean bothUnderWay(int c, int n) {
   return phase(n) in ["delay", "running"] && saved(n, "sensorFrom") == c
 }
 
-private void startHold(int c, int n) {
+// No schedule starts a track a sensor is holding. The owner's hand still can, and the master ends the hold.
+private boolean heldBySensor(int n) {
+  return sensorList().any { holding(it) && controlledTrack(it) == n }
+}
+
+// Held before it is turned off, so that a trigger in between is already Device 2's.
+private void startHold(int c, int n, String reason) {
   atomicState[sKey(c, "holding")] = true
+  if (phase(n) != "off") stopTrack(n, reason + ", holding")
   log.info "${sensorTitle(c)}: holding, waiting for " + (sSetting(c, "name2") ?: "Sensor Device 2")
   showSensorLight(c)
 }

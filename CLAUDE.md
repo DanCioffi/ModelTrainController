@@ -94,12 +94,13 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   still on) when the run ends, as with a train stopped over it, counts as that next trigger: a contact sends nothing
   while it stays closed.
   On the page the two are Sensor Device 1 and 2 (2026-12-16). A fourth State After its Cycle choice, Hold (`s3_holding`):
-  the track goes back to its own cycle and Device 1 is ignored until Device 2 is triggered, or the master turned off or
+  the track goes off and stays off and Device 1 is ignored until Device 2 is triggered, or the master turned off or
   on. Device 2 may be Device 1's own sensor, subscribed once; its trigger is then Device 2's only while holding. Device
   2 does On, Off or Toggle (`s3_action2`, Toggle by default), and turns on after its own delay for its own run (`s3_delay2Minutes`, `s3_run2Minutes` and seconds;
   a run of 0 is the track's own run; its delay also comes before an off, by `offAfterDelay`), marked `sensorFromDevice` 2 so its end only puts the track back.
   With the master off (2026-12-17) a sensor ignores its device altogether, Device 2 included, and its virtual device and
   tile show it open; `masterHandler` shows every sensor again when the master changes.
+  Since 2.2.61 (2026-12-18) Hold turns the track off when Device 1's run ends and no schedule starts it (`heldBySensor`).
   With Hold and a Device 2, the two are one cycle (2026-12-18, `bothUnderWay`): Device 1 fires once and is ignored until
   Device 2 has been triggered and its own delay and run are over. Sensors had hours from 2026-12-16 to 2026-12-18; the
   owner had them removed, and any still saved are ignored.
