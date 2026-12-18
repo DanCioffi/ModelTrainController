@@ -101,6 +101,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   With the master off (2026-12-17) a sensor ignores its device altogether, Device 2 included, and its virtual device and
   tile show it open; `masterHandler` shows every sensor again when the master changes.
   Since 2.2.61 (2026-12-18) Hold turns the track off when Device 1's run ends and no schedule starts it (`heldBySensor`).
+  A sensor triggered again within 2 seconds is ignored as the same pass (2026-12-18, `s3_lastTrigger1`): contacts bounce.
   With Hold and a Device 2, the two are one cycle (2026-12-18, `bothUnderWay`): Device 1 fires once and is ignored until
   Device 2 has been triggered and its own delay and run are over. Sensors had hours from 2026-12-16 to 2026-12-18; the
   owner had them removed, and any still saved are ignored.

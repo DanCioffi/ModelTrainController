@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.61, also in appVersion() below. The driver has its own number.
+ * Version 2.2.62, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.61"
+  return "2.2.62"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2605,7 +2605,10 @@ private void removeSensor(int c) {
   ["sensor1", "name1", "sensor2", "name2", "track", "delayMinutes", "delaySeconds", "runMinutes",
    "runSeconds", "afterCycle", "useHours", "fromTime", "toTime", "delay2Minutes", "delay2Seconds", "run2Minutes",
    "run2Seconds", "action2"].each { app.removeSetting(sKey(c, it)) }
-  [1, 2].each { i -> atomicState[sKey(c, "lastReal" + i)] = null }
+  [1, 2].each { i ->
+    atomicState[sKey(c, "lastReal" + i)] = null
+    atomicState[sKey(c, "lastTrigger" + i)] = null
+  }
   atomicState[sKey(c, "done")] = null
   atomicState[sKey(c, "held")] = null
   atomicState[sKey(c, "holding")] = null
@@ -3072,6 +3075,15 @@ def sensorHandler(evt) {
       return
     }
     if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
+    // One magnet can close a contact twice within a third of a second (the owner's log, 2026-12-18). The second must not
+    // count as a trigger of its own: after a Device 2 that had only to turn off, it would start Device 1 again.
+    String lastKey = sKey(c, "lastTrigger" + slots[0])
+    long since = now() - ((atomicState[lastKey] ?: 0) as Long)
+    if (since >= 0 && since < 2000) {
+      log.info "${sensorTitle(c)}: ${evt.displayName} was triggered again within 2 seconds, ignored as the same pass"
+      return
+    }
+    atomicState[lastKey] = now()
     // One sensor as both devices (2026-12-16): Device 2's while the channel holds, otherwise Device 1's.
     List acting = slots.size() > 1 ? [holding(c) ? 2 : 1] : slots
     // As with the tracks, one failure must not stop the rest.
