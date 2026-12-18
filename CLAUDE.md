@@ -55,8 +55,11 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   those changes. The
   device name is kept the same as the label. The type is always Model Train Controller Track, whatever the
   control type: do not add a driver per type.
-- **Start status is On for every track**, set in the code and not on the page (2026-12-15; it was a choice of On, Delay, Off or Not Set): every track starts when the
-  master is turned on or, for a track with a schedule, when the schedule's window begins.
+- **State**, On (the default) or Off, per track, above the Start Delay (2026-12-18, `t3_state`, `stateOff()`; it replaced a
+  start status fixed at On). On, the track starts when the master is turned on or, with a schedule, when its window
+  begins. Off, it never starts or cycles by itself: only a sensor, its virtual device or its real device turns it on,
+  its own times count as 0, and a run by hand lasts until turned off, the schedule or master ends, or the longest-run
+  limit. Changed to Off during its own cycle, it stops.
 - **Start Delay** in minutes and seconds (seconds 2026-12-18, `t3_startDelaySeconds` and so on), on every track: how long after that moment the track
   turns on, so tracks can be staggered. Turning a track on by hand does not wait for it.
 - **Run time** in minutes and seconds; 0 is continuous, up to the app's longest-run limit (12 hours unless

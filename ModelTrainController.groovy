@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.58, also in appVersion() below. The driver has its own number.
+ * Version 2.2.59, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.58"
+  return "2.2.59"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -371,6 +371,12 @@ private void trackControls(int n) {
 // Minutes and seconds side by side, as a sensor's are (2026-12-18: "I want tracks to have minutes & seconds for their
 // times"). The minutes keep their old names and limits, so a track saved before keeps its times.
 private void timingInputs(int n) {
+  input(name: key(n, "state"), type: "enum", title: "State", options: ["On", "Off"], defaultValue: "On",
+        multiple: false, required: true)
+  paragraph "<b>On</b>: starts with the master switch or its schedule, and follows the times below. <b>Off</b>: stays off " +
+            "until a sensor or somebody turns it on, and never cycles; the Start Delay, Run time and Delay time are not " +
+            "used. Turned on by hand, it stays on until it is turned off, its schedule or the master ends, or it reaches " +
+            "the longest time a track may stay on."
   paragraph "<b>Start Delay</b>: how long after the master or the schedule starts this track before it turns on; 0 is at once"
   input(name: key(n, "startDelayMinutes"), type: "number", title: "Minutes (0 to 1440)",
         defaultValue: unsetStartDelay(n), range: "0..1440", required: true, width: 3)
@@ -574,7 +580,7 @@ private void removeTrack(int n) {
 
   // Cleared completely, or the next track to be given this number would start with this one's settings.
   ["name", "devices", "startStatus", "startDelayMinutes", "runMinutes", "restMinutes", "startDelaySeconds", "runSeconds",
-   "restSeconds", "scheduleEnable", "days",
+   "restSeconds", "state", "scheduleEnable", "days",
    "perpetual", "controlType",
    "startType", "startTime", "startOffset", "endType", "endTime", "endOffset"].each { app.removeSetting(key(n, it)) }
   allDevices().each { device ->
@@ -740,8 +746,6 @@ private void setUpTrack(int n) {
   }
   // Settled now, before the label is saved, as controlType takes a track without a saved label for a new one.
   save(n, "controlType", controlType(n))
-  // On whatever was set before, Delay included ("regardless of what is now set").
-  if (setting(n, "startStatus") != startStatus(n)) app.updateSetting(key(n, "startStatus"), [value: startStatus(n), type: "enum"])
   // Follow a change of device or control type. This first left alone a label that no longer matched the last name
   // given, and so did nothing for the owner's existing devices when Outlet was added (2026-12-14). A name changed here
   // now always wins. A label edited on the device's own page lasts until then, as nothing changed means no rename.
@@ -779,6 +783,7 @@ private void resumeAfterSave(int n) {
     return
   }
 
+  stopIfNowStateOff(n)
   String current = phase(n)
   if (saved(n, "windowOpen")) armWindowEnd(n)
   if (current == "off") return
@@ -793,6 +798,16 @@ private void resumeAfterSave(int n) {
     armPhaseTimer(n)
     if (current == "running") applyLevels(n)
     showTrack(n)
+  }
+}
+
+// State changed to Off during the track's own cycle ends the cycle there (2026-12-18). Left alone, a run would lose its
+// run time and go on to the longest run allowed. A sensor's delay or run has times of its own, and finishes.
+private void stopIfNowStateOff(int n) {
+  boolean newlyOff = stateOff(n) && !saved(n, "wasStateOff")
+  if (stateOff(n) != (saved(n, "wasStateOff") == true)) save(n, "wasStateOff", stateOff(n))
+  if (newlyOff && phase(n) != "off" && sensorRun(n) == null && saved(n, "sensorDelay") == null) {
+    stopTrack(n, "its State is now Off")
   }
 }
 
@@ -992,6 +1007,8 @@ private void checkTrack(int n, boolean masterOn) {
   if (!masterOn) {
     if (phase(n) != "off") shutDown(n, "master switch is off")
   } else {
+    // The page saves a setting before Done is clicked, so Done alone might come too late.
+    stopIfNowStateOff(n)
     checkWindow(n)
     // Half a minute's grace leaves the ordinary case to the track's own timer.
     if (phase(n) != "off" && now() > phaseEnds(n) + 30000) {
@@ -1048,7 +1065,12 @@ private void shutDown(int n, String reason) {
   stopTrack(n, reason)
 }
 
+// Every start the track makes by itself comes through here: the master's, its schedule's and a sensor's Continue.
 private void beginTrack(int n, String reason) {
+  if (stateOff(n)) {
+    stopTrack(n, "its State is Off")
+    return
+  }
   long delay = startDelaySeconds(n)
   if (delay == 0) {
     startRun(n, reason)
@@ -1057,7 +1079,7 @@ private void beginTrack(int n, String reason) {
     armPhaseTimer(n)
     turnOff(n)
     showTrack(n)
-    log.info "${trackName(n)}: waiting ${delay.intdiv(60)} minutes to start (${reason})"
+    log.info "${trackName(n)}: waiting ${duration(delay)} to start (${reason})"
   }
 }
 
@@ -1196,6 +1218,7 @@ private Map nextChange(int n) {
 // The next time the track will start by itself: when the master's start time comes round, when its own schedule begins,
 // or for a track with both, when the two first overlap.
 private Long nextStart(int n) {
+  if (stateOff(n)) return null
   long delay = startDelaySeconds(n) * 1000
   List windows = hasSchedule(n) ? (-1..8).collect { windowOn(n, it) }.findAll { it != null } : []
 
@@ -2087,7 +2110,7 @@ private void afterCycle(int c, int n, String reason) {
 private void endSensorCycle(int n) {
   Map before = saved(n, "beforeSensor") as Map
   String was = before?.phase
-  if (!(was in ["resting", "delay"]) || !masterIsOn() || !allowedNow(n) || (was == "resting" && restSeconds(n) == 0)) {
+  if (!(was in ["resting", "delay"]) || stateOff(n) || !masterIsOn() || !allowedNow(n) || (was == "resting" && restSeconds(n) == 0)) {
     stopTrack(n, "the sensor's run time is over")
     return
   }
@@ -2125,10 +2148,12 @@ private void endPhase(int n) {
 
   switch (phase(n)) {
     case "delay":
-      startRun(n, "start delay is over")
+      if (stateOff(n) && saved(n, "sensorDelay") == null) stopTrack(n, "its State is Off")
+      else startRun(n, "start delay is over")
       break
     case "resting":
-      if (allowedNow(n)) startRun(n, "delay time is over")
+      if (stateOff(n)) stopTrack(n, "its State is Off")
+      else if (allowedNow(n)) startRun(n, "delay time is over")
       else stopTrack(n, "outside its schedule")
       break
     case "running":
@@ -2171,16 +2196,18 @@ private void armPhaseTimer(int n) {
   debug "${trackName(n)}: ${phase(n)} for ${seconds} more seconds"
 }
 
+// With its State Off a track has no cycle: no run time, so a run by hand is held only to the longest allowed, and no
+// rest or Start Delay (2026-12-18: "never cycle the track per the delay and run times").
 private long runSeconds(int n) {
-  return minutesAndSeconds(n, "run", 0)
+  return stateOff(n) ? 0 : minutesAndSeconds(n, "run", 0)
 }
 
 private long restSeconds(int n) {
-  return perpetual(n) ? 0 : minutesAndSeconds(n, "rest", 0)
+  return perpetual(n) || stateOff(n) ? 0 : minutesAndSeconds(n, "rest", 0)
 }
 
 private long startDelaySeconds(int n) {
-  return perpetual(n) ? 0 : minutesAndSeconds(n, "startDelay", unsetStartDelay(n))
+  return perpetual(n) || stateOff(n) ? 0 : minutesAndSeconds(n, "startDelay", unsetStartDelay(n))
 }
 
 // A time's minutes and its seconds box together (2026-12-18). Seconds are held to the page's 0 to 59.
@@ -2357,11 +2384,11 @@ private String trackName(int n) {
   return setting(n, "name") ?: "Track " + n
 }
 
-// Every track's start status is On, set here and not on the page (2026-12-15: "remove start status. Set them all to on
-// in the code", then "set all tracks to have a status to On"). It starts with the master, or its schedule, after its
-// Start Delay. setUpTrack writes On into the setting over whatever a track was saved with: Off, Delay or Not Set.
-private String startStatus(int n) {
-  return "On"
+// State, On unless the owner chose Off (2026-12-18: "A device needs to start with an off or on state"). Off, the track
+// never starts itself; only a sensor or a hand turns it on. A new setting, not the Start Status of 2026-12-15, so
+// nothing left over from that one counts. A perpetual track has no State.
+private boolean stateOff(int n) {
+  return !perpetual(n) && setting(n, "state") == "Off"
 }
 
 // For effects rather than trains: on at once with the master, and off with it (2026-12-14). It has no run time, delays or
@@ -2464,6 +2491,7 @@ private trackSwitch(int n) {
 // could not be answered from the page.
 private String cycleText(int n) {
   if (perpetual(n)) return "Runs whenever the master is on"
+  if (stateOff(n)) return "Its State is Off: only a sensor or somebody turns it on, and it does not cycle"
   if (runSeconds(n) == 0) return "Does not repeat: its Run time is 0, which is run continuously"
   if (runIsCapped(n)) return "Does not repeat: its Run time is over the longest a track may stay on"
   String on = duration(runSeconds(n))
