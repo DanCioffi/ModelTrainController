@@ -100,8 +100,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   a run of 0 is the track's own run; its delay also comes before an off, by `offAfterDelay`), marked `sensorFromDevice` 2 so its end only puts the track back.
   With the master off (2026-12-17) a sensor ignores its device altogether, Device 2 included, and its virtual device and
   tile show it open; `masterHandler` shows every sensor again when the master changes.
-  A sensor may have hours (2026-12-16, `s3_useHours`, `s3_fromTime`, `s3_toTime`, overnight if From is later):
-  outside them both its sensors' triggers are ignored, and a cycle under way runs to its end.
+  With Hold and a Device 2, the two are one cycle (2026-12-18, `bothUnderWay`): Device 1 fires once and is ignored until
+  Device 2 has been triggered and its own delay and run are over. Sensors had hours from 2026-12-16 to 2026-12-18; the
+  owner had them removed, and any still saved are ignored.
   Only sensor 1's virtual device goes on dashboards. Settings are `s3_sensor1`, `s3_name1` and so on.
 - **Dashboard tile**: the device's `tile` attribute, for the Attribute template. It holds an iframe of
   a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
