@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.59, also in appVersion() below. The driver has its own number.
+ * Version 2.2.60, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.59"
+  return "2.2.60"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2037,7 +2037,7 @@ private void sensorRunEnds(int n) {
     markStopped(n, c)
     return
   }
-  if (ours && real && isClosed(real) && masterIsOn() && sensorInHours(c)) {
+  if (ours && real && isClosed(real) && masterIsOn()) {
     afterCycle(c, n, sSetting(c, "name1") + " is still triggered")
     return
   }
@@ -2658,17 +2658,8 @@ private void sensorSections(int c) {
               "the Last Cycle goes back to the track's own cycle where it was. The trigger after that is a normal one again. " +
               "Stop the Cycle turns the track off as soon as the sensor's run is over, and its tiles show Stopped by and the sensor's name; " +
               "a train still over the sensor does not run the track until the sensor opens. Hold leaves the track doing " +
-              "whatever it is doing and waits: Sensor Device 1 is ignored until Sensor Device 2 is triggered."
-
-    // Optional hours (2026-12-16). Outside them a trigger of either sensor is ignored; a cycle already under way
-    // when they end runs to its end, as every run has its own off.
-    input(name: sKey(c, "useHours"), type: "bool", title: "Only between certain times of day",
-          defaultValue: false, submitOnChange: true)
-    if (sSetting(c, "useHours")) {
-      input(name: sKey(c, "fromTime"), type: "time", title: "From", required: true, width: 3)
-      input(name: sKey(c, "toTime"), type: "time", title: "To", required: true, width: 3)
-      paragraph "Outside these hours the triggers of both sensor devices are ignored. From later than To runs overnight."
-    }
+              "whatever it is doing and waits: Sensor Device 1 is ignored until Sensor Device 2 is triggered. With Hold and a " +
+              "Sensor Device 2, Sensor Device 1 runs once and does nothing more until Sensor Device 2 has been triggered and its delay and run are over."
 
     // Sensor Device 2 may be Sensor Device 1's own sensor (2026-12-16): its trigger is then Device 2's only while the
     // channel holds.
@@ -2733,7 +2724,6 @@ private String sensorStatus(int c) {
   long delay = sensorSeconds(c, "delay", 0)
   text += sensorWord(realSensor(c, 1)) + ". " + (delay ? "After " + duration(delay) : "At once") + ", turns on " +
           trackSwitch(controlledTrack(c)).displayName + " for " + duration(sensorSeconds(c, "run", 1))
-  if (hasHours(c)) text += ". Only from " + sensorHours(c)
   if (afterCycleChoice(c) != "new") text += ". Triggered after that: " + afterCycleChoices()[afterCycleChoice(c)]
   if (realSensor(c, 2)) text += ". " + sSetting(c, "name2") + " " + ["on": "turns it on", "off": "turns it off",
                                                                          "toggle": "turns it on or off"][device2Action(c)]
@@ -2744,33 +2734,6 @@ private String sensorStatus(int c) {
 private String sensorWord(device) {
   if (isRelaySensor(device)) return device.displayName + " is " + (device.currentValue("switch") ?: "unknown")
   return device.displayName + " is " + (device.currentValue("contact") ?: "unknown")
-}
-
-private boolean hasHours(int c) {
-  return sSetting(c, "useHours") && sSetting(c, "fromTime") && sSetting(c, "toTime")
-}
-
-private int minuteOfDay(Date date) {
-  Calendar calendar = Calendar.getInstance(location.timeZone)
-  calendar.setTime(date)
-  return calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE)
-}
-
-// From before To is a window within the day; From after To runs overnight; the same time for both means all day.
-private boolean sensorInHours(int c) {
-  if (!hasHours(c)) return true
-  int from = minuteOfDay(timeToday(sSetting(c, "fromTime"), location.timeZone))
-  int to = minuteOfDay(timeToday(sSetting(c, "toTime"), location.timeZone))
-  int at = minuteOfDay(new Date())
-  if (from == to) return true
-  return from < to ? (at >= from && at < to) : (at >= from || at < to)
-}
-
-private String sensorHours(int c) {
-  if (!hasHours(c)) return "all day"
-  return [sSetting(c, "fromTime"), sSetting(c, "toTime")].collect {
-    timeToday(it, location.timeZone).format("h:mm a", location.timeZone)
-  }.join(" to ")
 }
 
 private long sensorSeconds(int c, String name, long unsetMinutes) {
@@ -3108,10 +3071,6 @@ def sensorHandler(evt) {
       return
     }
     if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
-    if (!sensorInHours(c)) {
-      log.info "${sensorTitle(c)}: ${evt.displayName} was triggered outside its hours, ${sensorHours(c)}"
-      return
-    }
     // One sensor as both devices (2026-12-16): Device 2's while the channel holds, otherwise Device 1's.
     List acting = slots.size() > 1 ? [holding(c) ? 2 : 1] : slots
     // As with the tracks, one failure must not stop the rest.
@@ -3140,6 +3099,10 @@ private void sensorStarts(int c) {
   }
   if (holding(c)) {
     log.info "${trackName(n)}: ${reason}, but ${sensorTitle(c)} is holding for " + (sSetting(c, "name2") ?: "Sensor Device 2")
+    return
+  }
+  if (bothUnderWay(c, n)) {
+    log.info "${trackName(n)}: ${reason}, but ${sensorTitle(c)} is not done until Sensor Device 2 has been triggered and is done"
     return
   }
   // Stopped by its own trigger and not yet opened: a contact may report closed again with the train still over it.
@@ -3272,6 +3235,15 @@ private void offAfterDelay(int c, int n, String reason) {
 // triggered. The master turned off or on ends it too.
 private boolean holding(int c) {
   return atomicState[sKey(c, "holding")] == true
+}
+
+// With Hold and a Sensor Device 2, the two make one cycle (2026-12-18: "don't fire it again until after the 2nd sensor is
+// triggered and done"): Device 1 fires once, and not again during its own delay and run, the hold, or Device 2's delay
+// and run. One sensor as both devices otherwise started over while Device 2 was still at work, its trigger being
+// Device 1's again once the hold had ended. A track turned off clears sensorFrom, so it can never be left waiting.
+private boolean bothUnderWay(int c, int n) {
+  if (afterCycleChoice(c) != "hold" || !realSensor(c, 2)) return false
+  return phase(n) in ["delay", "running"] && saved(n, "sensorFrom") == c
 }
 
 private void startHold(int c, int n) {
