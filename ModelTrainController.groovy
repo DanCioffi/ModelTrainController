@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.50, also in appVersion() below. The driver has its own number.
+ * Version 2.2.51, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.50"
+  return "2.2.51"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1665,6 +1665,7 @@ private void setTileColour(String colour) {
   atomicState.trackColour = colour
   log.info "Track tiles' background colour is now ${trackBlue()}"
   eachTrack("show") { n -> showTrack(n) }
+  sensorList().each { c -> showSensorLight(c) }
 }
 
 // A name as a quoted CSS string. The characters that could end the string, or the style sheet, go in as their codes.
@@ -2778,7 +2779,7 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion() +
+                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion() + trackBlue() +
                     sensorRunsTo(c, current, next?.to)).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
@@ -2833,7 +2834,7 @@ def sensorTileState() {
 def sensorTilePage() {
   Integer c = requestedSensor()
   if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
-  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)).replace("OFF_RED", offRed()))
+  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", trackBlue()))
 }
 
 // The word goes under the light as well as the colour, for anyone who cannot tell red from green.
@@ -2915,8 +2916,9 @@ private String sensorTileHtml() {
     var look = looks[state.phase] || looks.off;
     // The sensor itself: dark green while it is triggered, red while it is not (2026-12-16), that red the same as every
     // other on the tiles.
-    document.body.style.background = state.triggered ? "#347739" : "OFF_RED";
-    fillTile(state.triggered ? "#347739" : "OFF_RED");
+    // Not triggered, the colour chosen for the tiles, as the tracks' are (2026-12-17; it was red).
+    document.body.style.background = state.triggered ? "#347739" : "TRACK_BLUE";
+    fillTile(state.triggered ? "#347739" : "TRACK_BLUE");
     names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 6px " + look[0];
