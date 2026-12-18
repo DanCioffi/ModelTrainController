@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.51, also in appVersion() below. The driver has its own number.
+ * Version 2.2.52, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.51"
+  return "2.2.52"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -111,7 +111,7 @@ def mainPage() {
     }
 
     section("<b>Tracks & Devices</b>") {
-      paragraph colourPicker()
+      paragraph colourPicker("tracks")
       if (atomicState.trackColour) input(name: "defaultColour", type: "button", title: "Back to the standard blue")
       tracks.each { n ->
         paragraph statusLine(n)
@@ -160,6 +160,9 @@ def mainPage() {
     List sensorsHere = sensorList()
     int openOne = openSensor()
     section("<b>Sensors</b>") {
+      // A colour of their own (2026-12-17), the tracks' until one is chosen.
+      paragraph colourPicker("sensors")
+      if (atomicState.sensorColour) input(name: "defaultSensorColour", type: "button", title: "Back to the tracks' colour")
       if (!sensorsHere) paragraph "No sensors yet."
       sensorsHere.each { c ->
         paragraph sensorStatus(c)
@@ -386,7 +389,11 @@ def appButtonHandler(String button) {
   }
   if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
   if (button == "defaultColour") {
-    setTileColour(null)
+    setTileColour("tracks", null)
+    return
+  }
+  if (button == "defaultSensorColour") {
+    setTileColour("sensors", null)
     return
   }
   if (button == "putTilesBack") {
@@ -1641,29 +1648,46 @@ private String trackBlue() {
 
 // Hubitat has no colour input, so this is the browser's own picker. It cannot write a setting: it sends the colour to the
 // app at once, and the tiles change with it. Done is still needed for the dashboards' Dimmer tiles, coloured by their CSS.
-private String colourPicker() {
+// One for the tracks and one for the sensors (2026-12-17).
+private String colourPicker(String kind) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code to choose the tiles' background colour."
-  String url = "/apps/api/" + app.id + "/colour?access_token=" + token
-  return "<label style='display:flex;align-items:center;gap:10px'>Background for Tracks and Devices Tiles " +
-         "<input type='color' value='" + trackBlue() + "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
-         "onchange=\"var note = document.getElementById('mtcColourNote'); note.textContent = 'Saving...'; " +
+  boolean sensors = kind == "sensors"
+  String url = "/apps/api/" + app.id + "/colour?access_token=" + token + "&amp;kind=" + kind
+  String note = sensors ? "mtcSensorColourNote" : "mtcColourNote"
+  return "<label style='display:flex;align-items:center;gap:10px'>" +
+         (sensors ? "Background for Sensor Tiles, dark green while triggered " : "Background for Tracks and Devices Tiles ") +
+         "<input type='color' value='" + (sensors ? sensorColour() : trackBlue()) +
+         "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
+         "onchange=\"var note = document.getElementById('" + note + "'); note.textContent = 'Saving...'; " +
          "fetch('" + url + "&amp;c=' + encodeURIComponent(this.value), {method: 'POST'}).then(function (r) { " +
-         "note.textContent = r.ok ? 'Saved. Click Done to colour Dimmer tiles too.' : 'Not saved'; })" +
+         "note.textContent = r.ok ? '" + (sensors ? "Saved." : "Saved. Click Done to colour Dimmer tiles too.") +
+         "' : 'Not saved'; })" +
          ".catch(function () { note.textContent = 'Not saved'; });\">" +
-         "<span id='mtcColourNote' style='font-size:12px'></span></label>"
+         "<span id='" + note + "' style='font-size:12px'></span></label>"
+}
+
+// The sensor tiles' background while not triggered: their own choice, or the tracks'.
+private String sensorColour() {
+  String chosen = atomicState.sensorColour
+  return chosen ?: trackBlue()
 }
 
 def tileColourChosen() {
   String colour = params.c
   if (!(colour ==~ /#[0-9a-fA-F]{6}/)) return render(status: 400, contentType: "text/plain", data: "Not a colour")
-  setTileColour(colour.toLowerCase())
+  setTileColour(params.kind == "sensors" ? "sensors" : "tracks", colour.toLowerCase())
   return render(status: 200, contentType: "text/plain", data: "Saved")
 }
 
-private void setTileColour(String colour) {
-  atomicState.trackColour = colour
-  log.info "Track tiles' background colour is now ${trackBlue()}"
+private void setTileColour(String kind, String colour) {
+  if (kind == "sensors") {
+    atomicState.sensorColour = colour
+    log.info "Sensor tiles' background colour is now ${sensorColour()}"
+  } else {
+    atomicState.trackColour = colour
+    log.info "Track tiles' background colour is now ${trackBlue()}"
+  }
   eachTrack("show") { n -> showTrack(n) }
   sensorList().each { c -> showSensorLight(c) }
 }
@@ -2779,7 +2803,7 @@ private String sensorTileFrame(int c) {
   String current = sensorPhase(c)
   Map next = current == "off" ? null : nextChange(n)
   String version = (current + next?.at + next?.to + sensorStopped(c) + sensorTitle(c) + sensorTriggered(c) +
-                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion() + trackBlue() +
+                    sensorDevice(c, 1)?.displayName + offRed() + holding(c) + appVersion() + sensorColour() +
                     sensorRunsTo(c, current, next?.to)).hashCode().toString()
   // Over the whole tile, its padding and title too, so the colour fills it (2026-12-16); the name is drawn inside.
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/sensor/" + c +
@@ -2834,7 +2858,7 @@ def sensorTileState() {
 def sensorTilePage() {
   Integer c = requestedSensor()
   if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
-  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", trackBlue()))
+  return render(status: 200, contentType: "text/html", data: sensorTileHtml().replace("SENSOR_STATE", sensorTileJson(c)).replace("OFF_RED", offRed()).replace("SENSOR_COLOUR", sensorColour()))
 }
 
 // The word goes under the light as well as the colour, for anyone who cannot tell red from green.
@@ -2917,8 +2941,8 @@ private String sensorTileHtml() {
     // The sensor itself: dark green while it is triggered, red while it is not (2026-12-16), that red the same as every
     // other on the tiles.
     // Not triggered, the colour chosen for the tiles, as the tracks' are (2026-12-17; it was red).
-    document.body.style.background = state.triggered ? "#347739" : "TRACK_BLUE";
-    fillTile(state.triggered ? "#347739" : "TRACK_BLUE");
+    document.body.style.background = state.triggered ? "#347739" : "SENSOR_COLOUR";
+    fillTile(state.triggered ? "#347739" : "SENSOR_COLOUR");
     names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 6px " + look[0];
