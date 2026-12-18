@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.54, also in appVersion() below. The driver has its own number.
+ * Version 2.2.55, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.54"
+  return "2.2.55"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1579,6 +1579,14 @@ private Map withTiles(Map layout, List fresh) {
   int gap = wholeNumber(layout.gridGap, 5)
   int wide = cellsFor(layout.colWidth, gap)
   int high = cellsFor(layout.rowHeight, gap)
+  // The owner may have made the app's tiles smaller by hand (2026-12-18: "The new tiles do not have ... their shorter
+  // height"). New ones are then made the size of the last of the app's tiles already there.
+  List ours = virtualDeviceNames().keySet().collect { it.toString() }
+  Map model = (layout.tiles as List).findAll { ours.contains(it.device?.toString()) }.max { wholeNumber(it.id, 0) }
+  if (model) {
+    wide = Math.max(1, wholeNumber(model.colSpan, wide))
+    high = Math.max(1, wholeNumber(model.rowSpan, high))
+  }
   if (wide > columns) wide = columns
   int perRow = columns.intdiv(wide)
 
@@ -1709,10 +1717,11 @@ private String cssText(String text) {
 }
 
 // How many cells make a tile big enough for the switch and the countdown. A cell with no set size is a whole tile.
+// 90 pixels since the switch and the text were made smaller (2026-12-18; it was 150).
 private int cellsFor(size, int gap) {
   int pixels = wholeNumber(size, 0)
-  if (pixels <= 0 || pixels >= 130) return 1
-  return (150 + gap + pixels + gap - 1).intdiv(pixels + gap)
+  if (pixels <= 0 || pixels >= 90) return 1
+  return (90 + gap + pixels + gap - 1).intdiv(pixels + gap)
 }
 
 private int wholeNumber(value, int otherwise) {
