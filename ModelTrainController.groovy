@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.57, also in appVersion() below. The driver has its own number.
+ * Version 2.2.58, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.57"
+  return "2.2.58"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -67,6 +67,8 @@ def mainPage() {
   if (opened) {
     atomicState.openTrack = 0
     atomicState.openSensor = 0
+    // The tracks' row open, the others closed (2026-12-18: "leave open the 2nd row when the app opens").
+    atomicState.openGroups = ["tracks"]
   }
   atomicState.pageSettings = shape
   atomicState.buttonSincePage = false
@@ -85,7 +87,11 @@ def mainPage() {
 
     saveSection("saveTop")
 
-    section("<b>Master switch</b>") {
+    // Four rows, each opened and closed by its own button (2026-12-18: "a table ... with 1 column and 4 rows").
+    // Hubitat cannot put settings inside a table, so each row is a button with its sections below it when open. A
+    // setting in a closed row is kept as it was.
+    groupRow("master", "Master Switch", masterStatus())
+    if (groupOpen("master")) section("<b>Master switch</b>") {
       input(name: "masterName", type: "text", title: "Name of the master switch",
             description: "Shown on dashboards and in the device list", defaultValue: defaultMasterName(), required: true)
       paragraph "${masterName()}: <b>${masterStatus()}</b>"
@@ -98,6 +104,8 @@ def mainPage() {
       }
     }
 
+    groupRow("tracks", "Tracks & Devices", tracks.size() == 1 ? "1 track" : "${tracks.size()} tracks")
+    if (groupOpen("tracks")) {
     section("<b>Outlets, Switches, Motor Controllers, Dimmers and Relays</b>") {
       // The app cannot turn off a device that is no longer selected, so the lists are locked while a track runs.
       if (tracks.any { phase(it) == "running" }) {
@@ -146,7 +154,11 @@ def mainPage() {
         }
       }
     }
+    }
 
+    List sensorsHere = sensorList()
+    groupRow("sensors", "Sensors", sensorsHere.size() == 1 ? "1 sensor" : "${sensorsHere.size()} sensors")
+    if (groupOpen("sensors")) {
     // A set of devices of their own, by the owner's choice (2026-12-15), below the tracks and above the dashboards.
     // Relays are listed as well, as a relay can be wired to report a train as a contact does. Sensors only report, so
     // the lists need not be locked during a run as the devices' list is.
@@ -158,7 +170,6 @@ def mainPage() {
     }
 
     // Laid out as the tracks are, one open at a time (2026-12-15).
-    List sensorsHere = sensorList()
     int openOne = openSensor()
     section("<b>Sensors</b>") {
       // A colour of their own (2026-12-17), the tracks' until one is chosen.
@@ -191,6 +202,9 @@ def mainPage() {
         }
       }
     }
+    }
+    groupRow("other", "Everything Else", "dashboards, safety, logging")
+    if (groupOpen("other")) {
     dashboardSection(tilesReady)
     // The owner's (2026-12-15), for starting again from nothing.
     section("<b>Delete everything</b>") {
@@ -214,11 +228,26 @@ def mainPage() {
       input(name: "logEnable", type: "bool", title: "Debug logging (turns itself off after 30 minutes)",
             defaultValue: false)
     }
+    }
     saveSection("saveBottom")
     section {
       paragraph "Model Train Controller version ${appVersion()}"
     }
   }
+}
+
+// One row of the page: a button that opens or closes it, ▸ closed and ▾ open, with a word on what is in it.
+private void groupRow(String group, String title, String summary) {
+  section {
+    input(name: "group_" + group, type: "button",
+          title: (groupOpen(group) ? "\u25BE " : "\u25B8 ") + title + (summary ? " (" + summary + ")" : ""))
+  }
+}
+
+// Never opened yet, the tracks' row is open, as it is each time the app is opened.
+private boolean groupOpen(String group) {
+  List open = atomicState.openGroups == null ? ["tracks"] : atomicState.openGroups as List
+  return open.contains(group)
 }
 
 // Hubitat draws Done itself and it cannot be renamed, so Save is a button of the page's own that does what Done does
@@ -389,6 +418,14 @@ def appButtonHandler(String button) {
   atomicState.confirmRemoveAll = button == "removeAllTracks"
   atomicState.confirmEverything = button == "removeEverything"
   if (button != "sremoveAll") atomicState.confirmSensorRemoveAll = false
+  if (button.startsWith("group_")) {
+    String group = button.substring(6)
+    List open = atomicState.openGroups == null ? ["tracks"] : (atomicState.openGroups as List).collect { it }
+    if (open.contains(group)) open.remove(group)
+    else open << group
+    atomicState.openGroups = open
+    return
+  }
   if (button == "confirmAllTracks") {
     removeAllTracks()
     return

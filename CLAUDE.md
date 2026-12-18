@@ -28,7 +28,9 @@ TrainOperations, the app's first name.
 
 `ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to 200 tracks and sensors combined, fixed in `mostInAll()` (2026-12-15; the page no longer sets a maximum). It
-starts with track 1 and offers the next only when the last is complete. It was first a parent with a
+starts with track 1 and offers the next only when the last is complete. The page is four rows (2026-12-18), each a button that opens
+or closes it (`groupRow`, `atomicState.openGroups`): Master Switch, Tracks & Devices, Sensors and Everything Else, with
+Tracks & Devices the only one open when the app is opened. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
 
 ## What it does
