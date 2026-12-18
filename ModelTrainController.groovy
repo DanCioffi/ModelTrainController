@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.52, also in appVersion() below. The driver has its own number.
+ * Version 2.2.53, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.52"
+  return "2.2.53"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -338,15 +338,24 @@ private void trackControls(int n) {
 }
 
 // Everything a perpetual track has no use for.
+// Minutes and seconds side by side, as a sensor's are (2026-12-18: "I want tracks to have minutes & seconds for their
+// times"). The minutes keep their old names and limits, so a track saved before keeps its times.
 private void timingInputs(int n) {
-  input(name: key(n, "startDelayMinutes"), type: "number", title: "Start Delay (minutes)",
-        description: "How long after the master or the schedule starts this track before it turns on; 0 is at once",
-        defaultValue: unsetStartDelay(n), range: "0..1440", required: true)
-  input(name: key(n, "runMinutes"), type: "number", title: "Run time in minutes (0 = run continuously)",
-        defaultValue: 0, range: "0..10080", required: true)
-  input(name: key(n, "restMinutes"), type: "number",
-        title: "Delay time in minutes, off before running again (0 = run once, then stay off)",
-        defaultValue: 0, range: "0..10080", required: true)
+  paragraph "<b>Start Delay</b>: how long after the master or the schedule starts this track before it turns on; 0 is at once"
+  input(name: key(n, "startDelayMinutes"), type: "number", title: "Minutes (0 to 1440)",
+        defaultValue: unsetStartDelay(n), range: "0..1440", required: true, width: 3)
+  input(name: key(n, "startDelaySeconds"), type: "number", title: "Seconds (0 to 59)",
+        defaultValue: 0, range: "0..59", required: false, width: 3)
+  paragraph "<b>Run time</b>: how long it stays on; 0 is run continuously"
+  input(name: key(n, "runMinutes"), type: "number", title: "Minutes (0 to 10080)",
+        defaultValue: 0, range: "0..10080", required: true, width: 3)
+  input(name: key(n, "runSeconds"), type: "number", title: "Seconds (0 to 59)",
+        defaultValue: 0, range: "0..59", required: false, width: 3)
+  paragraph "<b>Delay time</b>: how long it is off before running again; 0 is run once, then stay off"
+  input(name: key(n, "restMinutes"), type: "number", title: "Minutes (0 to 10080)",
+        defaultValue: 0, range: "0..10080", required: true, width: 3)
+  input(name: key(n, "restSeconds"), type: "number", title: "Seconds (0 to 59)",
+        defaultValue: 0, range: "0..59", required: false, width: 3)
 
   input(name: key(n, "scheduleEnable"), type: "bool", title: "Run this track on a schedule",
         defaultValue: false, submitOnChange: true)
@@ -526,7 +535,8 @@ private void removeTrack(int n) {
   }
 
   // Cleared completely, or the next track to be given this number would start with this one's settings.
-  ["name", "devices", "startStatus", "startDelayMinutes", "runMinutes", "restMinutes", "scheduleEnable", "days",
+  ["name", "devices", "startStatus", "startDelayMinutes", "runMinutes", "restMinutes", "startDelaySeconds", "runSeconds",
+   "restSeconds", "scheduleEnable", "days",
    "perpetual", "controlType",
    "startType", "startTime", "startOffset", "endType", "endTime", "endOffset"].each { app.removeSetting(key(n, it)) }
   allDevices().each { device ->
@@ -1039,7 +1049,7 @@ private void rest(int n, String reason) {
   armPhaseTimer(n)
   turnOff(n)
   showTrack(n)
-  log.info "${trackName(n)}: OFF for ${restSeconds(n).intdiv(60)} minutes (${reason})"
+  log.info "${trackName(n)}: OFF for ${duration(restSeconds(n))} (${reason})"
 }
 
 private void stopTrack(int n, String reason) {
@@ -2104,15 +2114,23 @@ private void armPhaseTimer(int n) {
 }
 
 private long runSeconds(int n) {
-  return minutes(n, "runMinutes", 0) * 60
+  return minutesAndSeconds(n, "run", 0)
 }
 
 private long restSeconds(int n) {
-  return perpetual(n) ? 0 : minutes(n, "restMinutes", 0) * 60
+  return perpetual(n) ? 0 : minutesAndSeconds(n, "rest", 0)
 }
 
 private long startDelaySeconds(int n) {
-  return perpetual(n) ? 0 : minutes(n, "startDelayMinutes", unsetStartDelay(n)) * 60
+  return perpetual(n) ? 0 : minutesAndSeconds(n, "startDelay", unsetStartDelay(n))
+}
+
+// A time's minutes and its seconds box together (2026-12-18). Seconds are held to the page's 0 to 59.
+private long minutesAndSeconds(int n, String name, long unsetMinutes) {
+  long m = Math.max(0L, minutes(n, name + "Minutes", unsetMinutes))
+  def seconds = setting(n, name + "Seconds")
+  long sec = Math.max(0L, Math.min(59L, seconds == null ? 0L : seconds as Long))
+  return m * 60 + sec
 }
 
 // A Start Delay never entered is 0. It was 5 for a track set to Delay, until every track was set to On (2026-12-15).
@@ -2390,9 +2408,9 @@ private String cycleText(int n) {
   if (perpetual(n)) return "Runs whenever the master is on"
   if (runSeconds(n) == 0) return "Does not repeat: its Run time is 0, which is run continuously"
   if (runIsCapped(n)) return "Does not repeat: its Run time is over the longest a track may stay on"
-  long on = runSeconds(n).intdiv(60)
-  if (restSeconds(n) == 0) return "Does not repeat: its Delay time is 0, so it runs once for " + on + " minutes"
-  return "Repeats: on " + on + " minutes, off " + restSeconds(n).intdiv(60)
+  String on = duration(runSeconds(n))
+  if (restSeconds(n) == 0) return "Does not repeat: its Delay time is 0, so it runs once for " + on
+  return "Repeats: on " + on + ", off " + duration(restSeconds(n))
 }
 
 private String duration(long seconds) {

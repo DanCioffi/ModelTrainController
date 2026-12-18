@@ -55,11 +55,11 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   control type: do not add a driver per type.
 - **Start status is On for every track**, set in the code and not on the page (2026-12-15; it was a choice of On, Delay, Off or Not Set): every track starts when the
   master is turned on or, for a track with a schedule, when the schedule's window begins.
-- **Start Delay** in minutes, on every track: how long after that moment the track
+- **Start Delay** in minutes and seconds (seconds 2026-12-18, `t3_startDelaySeconds` and so on), on every track: how long after that moment the track
   turns on, so tracks can be staggered. Turning a track on by hand does not wait for it.
-- **Run time** in minutes; 0 is continuous, up to the app's longest-run limit (12 hours unless
+- **Run time** in minutes and seconds; 0 is continuous, up to the app's longest-run limit (12 hours unless
   changed).
-- **Delay time** in minutes off between runs; 0 means run once. Not the same as the start delay.
+- **Delay time** in minutes and seconds off between runs; 0 means run once. Not the same as the start delay.
 - **Schedule**: a window between two of set time, sunset and sunrise, on chosen days.
 - **Track virtual device**: shows whether the track is on, and is the manual override, from a
   dashboard too. Its level sets all the track's dimmers. Only `showTrack()` sets its state.
