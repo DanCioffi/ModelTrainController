@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.53, also in appVersion() below. The driver has its own number.
+ * Version 2.2.54, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.53"
+  return "2.2.54"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -117,11 +117,7 @@ def mainPage() {
         paragraph statusLine(n)
         if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
       }
-    }
-
-    if (open > 0) trackSections(open)
-
-    section {
+      // Under the list, not below the open track (2026-12-18: the owner could not find a way to add a fourth).
       Integer unfinished = tracks.find { !trackComplete(it) }
       if (unfinished != null) {
         paragraph "To add another track, first finish track ${unfinished}: ${whatIsMissing(unfinished)}."
@@ -130,6 +126,11 @@ def mainPage() {
       } else {
         paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
       }
+    }
+
+    if (open > 0) trackSections(open)
+
+    section {
       paragraph "Click <b>Save</b> to save and stay here, or <b>Done</b> to save and close. A new track gets its virtual " +
                 "switch, and can run, only after that."
       // Asked for after a test install left a second set of virtual devices (2026-12-15). Two clicks, as it cannot be undone.
