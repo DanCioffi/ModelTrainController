@@ -104,6 +104,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   as long as a run may be, so it still has an off. Device 2 then ends it, Off or Toggle after its delay, On after its delay
   and run. With no Device 2 it goes off.
   A sensor triggered again within 2 seconds is ignored as the same pass (2026-12-18, `s3_lastTrigger1`): contacts bounce.
+  The light on its tile is a push button (2026-12-18, `sensorTilePressed`): a press is a trigger under the same rules, and
+  while holding it is Device 2's, whichever sensor that is.
   With Hold and a Device 2, the two are one cycle (2026-12-18, `bothUnderWay`): Device 1 fires once and is ignored until
   Device 2 has been triggered and its own delay and run are over. Sensors had hours from 2026-12-16 to 2026-12-18; the
   owner had them removed, and any still saved are ignored.

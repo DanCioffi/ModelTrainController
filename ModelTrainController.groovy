@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.65, also in appVersion() below. The driver has its own number.
+ * Version 2.2.66, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -43,6 +43,7 @@ mappings {
   // A sensor's light, with its countdown (2026-12-15).
   path("/sensor/:c") { action: [GET: "sensorTilePage"] }
   path("/sensor/:c/state") { action: [GET: "sensorTileState"] }
+  path("/sensor/:c/press") { action: [POST: "sensorTilePressed"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -50,7 +51,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.65"
+  return "2.2.66"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2953,6 +2954,17 @@ def sensorTileState() {
   return render(status: 200, contentType: "application/json", data: sensorTileJson(c))
 }
 
+// The light is a push button (2026-12-18): a press does what the sensor's own trigger would, under the same rules. While
+// the channel holds it is the trigger being waited for, Device 2's, even where that is another sensor.
+def sensorTilePressed() {
+  Integer c = requestedSensor()
+  if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
+  log.info "${sensorTitle(c)}: pressed on its dashboard tile"
+  if (!masterIsOn()) log.info "${sensorTitle(c)}: ignored, the master switch is off"
+  else if (sensorComplete(c)) sensorActs(c, 1, [holding(c) ? 2 : 1], "its tile")
+  return render(status: 200, contentType: "application/json", data: sensorTileJson(c))
+}
+
 def sensorTilePage() {
   Integer c = requestedSensor()
   if (c == null) return render(status: 404, contentType: "text/plain", data: "No such sensor")
@@ -2976,8 +2988,13 @@ private String sensorTileHtml() {
   #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
           text-align: center; white-space: normal; overflow-wrap: anywhere; }
   /* Half the size it was (2026-12-17). */
-  #light { width: 26px; height: 26px; border-radius: 50%; border: 2px solid #fff; background: OFF_RED;
-           box-shadow: 0 0 6px OFF_RED; transition: background .2s, box-shadow .2s; }
+  #light { width: 30px; height: 30px; padding: 0; box-sizing: border-box; flex: none; border-radius: 50%;
+           border: 2px solid #fff; background: OFF_RED; box-shadow: 0 0 6px OFF_RED; cursor: pointer;
+           transition: background .2s, box-shadow .2s, transform .1s; }
+  /* A push button (2026-12-18): it gives a little when pressed. */
+  #light:active { transform: scale(.85); }
+  #light:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
+  #light:disabled { opacity: .6; }
   #time { font-size: 13px; font-weight: 500; min-height: 16px; white-space: nowrap;
           font-variant-numeric: tabular-nums; }
   /* "Stopped by" and a sensor's name is longer than a countdown (2026-12-16): smaller, and wrapped if need be. */
@@ -2988,7 +3005,7 @@ private String sensorTileHtml() {
 </style>
 </head>
 <body>
-<div id="light" role="img" aria-label="Off"></div>
+<button id="light" type="button" aria-label="Trigger the sensor"></button>
 <div id="time"></div>
 <div id="name"></div>
 <script>
@@ -3052,7 +3069,7 @@ private String sensorTileHtml() {
     names.textContent = state.name || "";
     light.style.background = look[0];
     light.style.boxShadow = "0 0 6px " + look[0];
-    light.setAttribute("aria-label", look[1]);
+    light.setAttribute("aria-label", "Trigger the sensor, now " + look[1]);
     time.className = state.stopped ? "long" : (state.to && state.to.length > 4 ? "wrap" : "");
     if (state.stopped) time.textContent = "Stopped by " + state.stopped;
     else if (state.holding && state.left == null) time.textContent = "Holding";
@@ -3060,9 +3077,9 @@ private String sensorTileHtml() {
     else time.textContent = state.master ? look[1] : "Master is off";
   }
 
-  function ask() {
+  function ask(path, method) {
     asked = Date.now();
-    return fetch(location.pathname + "/state" + location.search, { cache: "no-store" })
+    return fetch(location.pathname + path + location.search, { method: method, cache: "no-store" })
       .then(function (reply) {
         if (!reply.ok) throw new Error(reply.status);
         return reply.json();
@@ -3074,11 +3091,19 @@ private String sensorTileHtml() {
       });
   }
 
+  light.onclick = function () {
+    light.disabled = true;
+    ask("/press", "POST")
+      .catch(function () { time.textContent = "No answer from the hub"; })
+      .then(function () { light.disabled = false; });
+  };
+
   // The dashboard reloads this page when the track changes. Asking as well covers a change it did not hear about:
   // every 5 seconds once the time is up, otherwise once a minute.
   setInterval(function () {
+    if (light.disabled) return;
     var wait = state.left != null && secondsLeft() === 0 ? 5000 : 60000;
-    if (!document.hidden && Date.now() - asked > wait) ask().catch(function () {});
+    if (!document.hidden && Date.now() - asked > wait) ask("/state", "GET").catch(function () {});
     draw();
   }, 1000);
   draw();
@@ -3102,26 +3127,30 @@ def sensorHandler(evt) {
       return
     }
     if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
-    // One magnet can close a contact twice within a third of a second (the owner's log, 2026-12-18). The second must not
-    // count as a trigger of its own: after a Device 2 that had only to turn off, it would start Device 1 again.
-    String lastKey = sKey(c, "lastTrigger" + slots[0])
-    long since = now() - ((atomicState[lastKey] ?: 0) as Long)
-    if (since >= 0 && since < 2000) {
-      log.info "${sensorTitle(c)}: ${evt.displayName} was triggered again within 2 seconds, ignored as the same pass"
-      return
-    }
-    atomicState[lastKey] = now()
     // One sensor as both devices (2026-12-16): Device 2's while the channel holds, otherwise Device 1's.
-    List acting = slots.size() > 1 ? [holding(c) ? 2 : 1] : slots
-    // As with the tracks, one failure must not stop the rest.
-    try {
-      acting.each { i ->
-        if (i == 1) sensorStarts(c)
-        else sensorToggles(c)
-      }
-    } catch (Exception e) {
-      log.error "${sensorTitle(c)}: could not act on ${evt.displayName}: ${e.message}"
+    sensorActs(c, slots[0] as Integer, slots.size() > 1 ? [holding(c) ? 2 : 1] : slots, evt.displayName)
+  }
+}
+
+// One trigger, from the sensor itself or a press of its tile. slot is the device it came from, acting what it counts as.
+private void sensorActs(int c, int slot, List acting, String what) {
+  // One magnet can close a contact twice within a third of a second (the owner's log, 2026-12-18). The second must not
+  // count as a trigger of its own: after a Device 2 that had only to turn off, it would start Device 1 again.
+  String lastKey = sKey(c, "lastTrigger" + slot)
+  long since = now() - ((atomicState[lastKey] ?: 0) as Long)
+  if (since >= 0 && since < 2000) {
+    log.info "${sensorTitle(c)}: ${what} was triggered again within 2 seconds, ignored as the same pass"
+    return
+  }
+  atomicState[lastKey] = now()
+  // As with the tracks, one failure must not stop the rest.
+  try {
+    acting.each { i ->
+      if (i == 1) sensorStarts(c)
+      else sensorToggles(c)
     }
+  } catch (Exception e) {
+    log.error "${sensorTitle(c)}: could not act on ${what}: ${e.message}"
   }
 }
 
