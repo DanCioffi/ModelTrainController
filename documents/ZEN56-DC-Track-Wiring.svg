@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1080" viewBox="0 0 1600 1080" font-family="Arial, sans-serif" fill="#1c2733">
+<rect width="1600" height="1080" fill="#fff"/>
+<text x="60" y="62" font-size="34" font-weight="bold">Analog DC track on a Zooz ZEN56 800LR RGBW Dimmer</text>
+<text x="60" y="96" font-size="20" fill="#51606e">W channel switches the negative side. Flyback diode sits across the track, striped end to VDC+.</text>
+
+<!-- wires -->
+<g fill="none" stroke-width="6" stroke-linejoin="round">
+<path d="M300 220H370M450 220H1240V350" stroke="#c62828"/>
+<path d="M600 220V380" stroke="#c62828"/>
+<path d="M300 590H520" stroke="#111"/>
+<path d="M860 620H1240V490" stroke="#1565c0"/>
+<path d="M1030 220V372" stroke="#c62828"/><path d="M1030 428V620" stroke="#1565c0"/>
+<path d="M860 430H900M860 475H900M860 520H900M600 700V730" stroke="#9aa5b1" stroke-width="4"/>
+</g>
+<g fill="#c62828"><circle cx="600" cy="220" r="9"/><circle cx="1030" cy="220" r="9"/></g><circle cx="1030" cy="620" r="9" fill="#1565c0"/>
+
+<!-- supply -->
+<rect x="60" y="170" width="240" height="470" rx="10" fill="#eef2f6" stroke="#1c2733" stroke-width="3"/>
+<g text-anchor="middle"><text x="165" y="375" font-size="24" font-weight="bold">DC power supply</text>
+<text x="165" y="408" font-size="20">12 V DC regulated</text><text x="165" y="436" font-size="18">not a train throttle,</text><text x="165" y="460" font-size="18">not dimmable</text></g>
+<text x="280" y="230" font-size="32" font-weight="bold" text-anchor="end" fill="#c62828">+</text><text x="280" y="600" font-size="32" font-weight="bold" text-anchor="end">−</text>
+
+<!-- fuse -->
+<rect x="370" y="202" width="80" height="36" fill="#fff" stroke="#1c2733" stroke-width="3"/><path d="M370 220H450" stroke="#1c2733" stroke-width="3"/>
+<text x="410" y="186" font-size="20" font-weight="bold" text-anchor="middle">F1 fuse</text><text x="410" y="264" font-size="18" text-anchor="middle">3 A fast</text>
+
+<!-- dimmer -->
+<rect x="520" y="380" width="340" height="320" rx="10" fill="#e8f0fb" stroke="#1c2733" stroke-width="3"/>
+<text x="680" y="500" font-size="25" font-weight="bold" text-anchor="middle">Zooz ZEN56</text><text x="680" y="530" font-size="19" text-anchor="middle">800LR RGBW Dimmer</text>
+<g font-size="18" font-weight="bold"><text x="600" y="408" text-anchor="middle">VDC+ (brown)</text><text x="532" y="584">GND−</text><text x="532" y="606">(black)</text>
+<text x="848" y="436" text-anchor="end">R</text><text x="848" y="481" text-anchor="end">G</text><text x="848" y="526" text-anchor="end">B</text><text x="848" y="627" text-anchor="end" font-size="22" fill="#1565c0">W</text><text x="600" y="690" text-anchor="middle">S1 (purple)</text></g>
+<g font-size="16" fill="#51606e"><text x="908" y="470">R, G, B:</text><text x="908" y="490">cap off,</text><text x="908" y="510">unused</text><text x="616" y="730">optional wall switch to GND−</text></g>
+
+<!-- diode: cathode up -->
+<path d="M998 428H1062L1030 376Z" fill="#1c2733"/><path d="M996 372H1064" stroke="#1c2733" stroke-width="8"/>
+<g font-size="18"><text x="1078" y="372" font-weight="bold">D1 flyback</text><text x="1078" y="396">Schottky SB560</text><text x="1078" y="420">5 A, 60 V</text></g>
+<text x="1018" y="350" font-size="17" text-anchor="end" fill="#c62828" font-weight="bold">stripe (cathode)</text><text x="1018" y="460" font-size="17" text-anchor="end" fill="#1565c0" font-weight="bold">anode</text>
+
+<!-- track -->
+<g fill="#b98d5e"><rect x="1262" y="332" width="16" height="176"/><rect x="1312" y="332" width="16" height="176"/><rect x="1362" y="332" width="16" height="176"/><rect x="1412" y="332" width="16" height="176"/><rect x="1462" y="332" width="16" height="176"/><rect x="1512" y="332" width="16" height="176"/></g>
+<path d="M1240 350H1545" stroke="#c62828" stroke-width="9"/><path d="M1240 490H1545" stroke="#1565c0" stroke-width="9"/>
+<path d="M1395 350V490" stroke="#1c2733" stroke-width="4"/><circle cx="1395" cy="420" r="40" fill="#fff" stroke="#1c2733" stroke-width="4"/><text x="1395" y="432" font-size="34" font-weight="bold" text-anchor="middle">M</text>
+<g text-anchor="middle"><text x="1395" y="276" font-size="22" font-weight="bold">Track and locomotive</text><text x="1395" y="314" font-size="18" fill="#c62828">Rail A: always +12 V</text><text x="1395" y="540" font-size="18" fill="#1565c0">Rail B: switched by W (PWM)</text></g>
+
+<!-- wire labels -->
+<g font-size="18"><text x="760" y="206" text-anchor="middle" fill="#c62828" font-weight="bold">+12 V, fused</text><text x="410" y="578" text-anchor="middle" font-weight="bold">0 V</text><text x="1135" y="648" text-anchor="middle" fill="#1565c0" font-weight="bold">W output</text></g>
+
+<!-- notes -->
+<rect x="60" y="770" width="1480" height="62" rx="8" fill="#fdecea" stroke="#c62828" stroke-width="3"/>
+<text x="80" y="809" font-size="20"><tspan font-weight="bold" fill="#c62828">Outside Zooz's rating:</tspan> the ZEN56 manual says not to use it with motors. D1 and F1 reduce the risk but do not make it approved.</text>
+<g font-size="19"><text x="60" y="872"><tspan font-weight="bold">1.</tspan> D1 backwards is a dead short across W. Check that the stripe faces VDC+ before powering up.</text>
+<text x="60" y="904"><tspan font-weight="bold">2.</tspan> Never join Rail B to GND−: that bypasses the dimmer and runs the train at full speed.</text>
+<text x="60" y="936"><tspan font-weight="bold">3.</tspan> ZEN56 limits: 12 to 24 V DC in, 6 A on one channel, 10 A in total. Size F1 to the train, and never above 5 A here.</text>
+<text x="60" y="968"><tspan font-weight="bold">4.</tspan> Mount D1 close to the dimmer. If you add a reversing switch, put it between D1 and the track, not before D1.</text>
+<text x="60" y="1000"><tspan font-weight="bold">5.</tspan> Connect no other throttle or power pack to this track. Do not run DCC or sound locomotives on it.</text>
+<text x="60" y="1032"><tspan font-weight="bold">6.</tspan> Wire with the power supply unplugged. Never connect 120 V AC to the dimmer.</text></g>
+</svg>
