@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.63, also in appVersion() below. The driver has its own number.
+ * Version 2.2.64, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.63"
+  return "2.2.64"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -62,8 +62,10 @@ def mainPage() {
   // enter the app"). Then it opens with everything closed. A long while since it was last shown counts as opening too.
   String shape = settings.toString().hashCode().toString()
   long since = now() - ((atomicState.pageShown ?: 0) as Long)
-  boolean opened = (shape == atomicState.pageSettings && !atomicState.buttonSincePage && since > 5000) ||
-                   since > 10 * 60 * 1000
+  // Never after a button, however long the page stood open before it: an Edit clicked after ten minutes was closed again
+  // before it was shown (2026-12-18: "I click Edit Track 3 and nothing is displayed").
+  boolean opened = !atomicState.buttonSincePage &&
+                   ((shape == atomicState.pageSettings && since > 5000) || since > 10 * 60 * 1000)
   if (opened) {
     atomicState.openTrack = 0
     atomicState.openSensor = 0
@@ -136,7 +138,17 @@ def mainPage() {
       }
     }
 
-    if (open > 0) trackSections(open)
+    if (open > 0) {
+      // A fault in one track's settings is said on the page, rather than leaving it blank with no reason (2026-12-18).
+      try {
+        trackSections(open)
+      } catch (Exception e) {
+        log.error "The settings of track ${open} could not be shown: ${e}"
+        section {
+          paragraph "<b>Track ${open}'s settings could not all be shown:</b> ${e.message}. Logs has the details."
+        }
+      }
+    }
 
     section {
       paragraph "Click <b>Save</b> to save and stay here, or <b>Done</b> to save and close. A new track gets its virtual " +
