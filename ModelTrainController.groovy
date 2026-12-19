@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.64, also in appVersion() below. The driver has its own number.
+ * Version 2.2.65, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -50,7 +50,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.64"
+  return "2.2.65"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -64,7 +64,8 @@ def mainPage() {
   long since = now() - ((atomicState.pageShown ?: 0) as Long)
   // Never after a button, however long the page stood open before it: an Edit clicked after ten minutes was closed again
   // before it was shown (2026-12-18: "I click Edit Track 3 and nothing is displayed").
-  boolean opened = !atomicState.buttonSincePage &&
+  // The button's time rather than a mark the next page wipes: the hub may draw the page more than once for one click.
+  boolean opened = now() - ((atomicState.buttonAt ?: 0) as Long) > 15000 &&
                    ((shape == atomicState.pageSettings && since > 5000) || since > 10 * 60 * 1000)
   if (opened) {
     atomicState.openTrack = 0
@@ -73,8 +74,8 @@ def mainPage() {
     atomicState.openGroups = ["tracks"]
   }
   atomicState.pageSettings = shape
-  atomicState.buttonSincePage = false
   atomicState.pageShown = now()
+  debug "page ${opened ? "opened, all closed" : "shown again"}, open track ${atomicState.openTrack}, open sensor ${atomicState.openSensor}"
   dynamicPage(name: "mainPage", title: "Model Train Controller ${appVersion()}".toString(), install: true, uninstall: true) {
     List tracks = trackList()
     int open = openTrack()
@@ -123,10 +124,17 @@ def mainPage() {
     section("<b>Tracks & Devices</b>") {
       paragraph colourPicker("tracks")
       if (atomicState.trackColour) input(name: "defaultColour", type: "button", title: "Back to the standard blue")
-      tracks.each { n ->
+    }
+    // Each track's settings open right under its own line, where Edit was (2026-12-18: below the whole list they could
+    // be missed, "I click Edit Track 3 and nothing is displayed").
+    tracks.each { n ->
+      section {
         paragraph statusLine(n)
         if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
       }
+      if (n == open) openTrackSections(n)
+    }
+    section {
       // Under the list, not below the open track (2026-12-18: the owner could not find a way to add a fourth).
       Integer unfinished = tracks.find { !trackComplete(it) }
       if (unfinished != null) {
@@ -135,18 +143,6 @@ def mainPage() {
         input(name: "add", type: "button", title: "Add another track")
       } else {
         paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
-      }
-    }
-
-    if (open > 0) {
-      // A fault in one track's settings is said on the page, rather than leaving it blank with no reason (2026-12-18).
-      try {
-        trackSections(open)
-      } catch (Exception e) {
-        log.error "The settings of track ${open} could not be shown: ${e}"
-        section {
-          paragraph "<b>Track ${open}'s settings could not all be shown:</b> ${e.message}. Logs has the details."
-        }
       }
     }
 
@@ -303,6 +299,18 @@ private void dashboardSection(boolean tilesReady) {
   }
 }
 
+// A fault in one track's settings is said on the page, rather than leaving it blank with no reason (2026-12-18).
+private void openTrackSections(int n) {
+  try {
+    trackSections(n)
+  } catch (Exception e) {
+    log.error "The settings of track ${n} could not be shown: ${e}"
+    section {
+      paragraph "<b>Track ${n}'s settings could not all be shown:</b> ${e.message}. Logs has the details."
+    }
+  }
+}
+
 private void trackSections(int n) {
   section("<b>Track or Device #${n}</b>") {
     input(name: key(n, "name"), type: "text", title: "Track name", required: true, submitOnChange: true)
@@ -431,7 +439,7 @@ private void boundaryInputs(int n, String which, String title) {
 
 // Every button but Add carries its track's number: edit3, stop3, remove3.
 def appButtonHandler(String button) {
-  atomicState.buttonSincePage = true
+  atomicState.buttonAt = now()
   // Any other button calls off a removal of everything that was waiting to be confirmed.
   atomicState.confirmRemoveAll = button == "removeAllTracks"
   atomicState.confirmEverything = button == "removeEverything"
@@ -495,6 +503,7 @@ def appButtonHandler(String button) {
   switch (action) {
     case "edit":
       atomicState.openTrack = n
+      debug "Edit clicked for track ${n}"
       break
     case "close":
       atomicState.openTrack = 0
