@@ -46,11 +46,14 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15), except a colour
   device (2026-12-20, 2.2.67).
 - **Color channel** (2026-12-20, `t3_channel`): a track whose device has `setColor`, such as the ZEN56, can take one
-  channel, Red, Green or Blue, or All (the whole device, as before). Up to three tracks share such a device, each on its
-  own channel (`freeDevices`, `sharedWith`). Hubitat gives an app no per-channel command, so `sendMix` sends the colour
+  channel, Red, Green, Blue or White, or All (the whole device, as before). Up to four tracks share such a device, each on
+  its own channel (`freeDevices`, `sharedWith`). White (2.2.68) also names the device the hub makes for the white channel
+  (`t3_whiteDevice`, `whiteDevice()`), which no other track may have: `sendMix` sets its level after every colour command,
+  and keeps the colour device on at 1% (saturation 0) while only white runs, as one Hubitat owner found the white device
+  does nothing with it off. A White train is on only while both devices are (`isOnNow`). Hubitat gives an app no per-channel command, so `sendMix` sends the colour
   mixed from every running train on the device by `setColor` (hue, saturation, level), and `off()` once none is running.
-  The hue's 100 steps can leave about 2% of a running channel's level on one meant to be off. White is not offered: a train
-  on the white channel uses the hub's white child device, or parameter 16 at 0 gives each channel a device of its own. The
+  The hue's 100 steps can leave about 2% of a running channel's level on one meant to be off. Parameter 16 at 0 gives each
+  channel a device of its own instead. The owner's notes are in `documents/RGBWControlNotes.docx`. The
   device turned on or off by hand is every track on it turned on or off; `deviceHandler` asks `justCommanded` of all of
   them before any acts. `repeatOff` reads a channel's level back from the device's hue, saturation and level.
 - **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer or Relay. (Contact
