@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.67, also in appVersion() below. The driver has its own number.
+ * Version 2.2.68, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -51,7 +51,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.67"
+  return "2.2.68"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -630,6 +630,7 @@ private String whatIsMissing(int n) {
   if (!setting(n, "name")) missing << "a name"
   if (!devices(n)) missing << "an outlet, switch, motor controller, dimmer or relay"
   if (sharedWith(n)) missing << "a device that ${sharedWith(n).join(', ')} does not use"
+  if (channel(n) == "White" && !whiteDevice(n)) missing << "the white channel's device"
   if (hasSchedule(n)) {
     if (boundaryType(n, "start") == "time" && !setting(n, "startTime")) missing << "a time to begin"
     if (boundaryType(n, "end") == "time" && !setting(n, "endTime")) missing << "a time to end"
@@ -643,9 +644,10 @@ private String whatIsMissing(int n) {
 // a colour channel of its own and a channel is still free.
 private Map freeDevices(int n) {
   List others = trackList().findAll { it != n }
+  List whites = trackList().collect { whiteId(it) }.findAll { it }
   return allDevices().findAll { device ->
     List users = others.findAll { deviceIds(it).contains(device.id.toString()) }
-    !users || (hasChannels(device) && users.every { channel(it) != "All" } && users.size() < channelNames().size())
+    whites.contains(device.id.toString()) ? false : !users || (hasChannels(device) && users.every { channel(it) != "All" } && users.size() < channelNames().size())
   }.collectEntries { [(it.id.toString()): it.displayName] }
 }
 
@@ -658,7 +660,7 @@ private List sharedWith(int n) {
     other != n && devices(other).any { device ->
       ids.contains(device.id.toString()) &&
         !(usesChannel(n, device) && usesChannel(other, device) && channel(n) != channel(other))
-    }
+    } || (whiteId(n) && (whiteId(n) == whiteId(other) || deviceIds(other).contains(whiteId(n))))
   }.collect { trackName(it) }
 }
 
@@ -666,12 +668,34 @@ private List sharedWith(int n) {
 // The owner's request: "add a ZEN56 as a device and specify which color channel it will control", one train to a
 // channel, so up to three tracks share one dimmer. Hubitat gives an app no command for one channel, only setColor for
 // the whole device, so every change sends the colour mixed from all the trains running on it, and the device goes off
-// once none is. White is not part of a colour, so a train on the white channel uses the device the hub makes for it.
+// once none is.
+// White is not part of a colour (2026-12-20, 2.2.68, "add white channel support too"). The hub makes a device of its own
+// for the white channel, and a White track names it: the app sets that device's level, and keeps the colour device on at
+// 1% while no colour train runs, as a Hubitat owner found the white device does nothing with it off.
 // The hub's hue has 100 steps, so a channel meant to be at 0 can get up to about 2% of a running one's level, far too
 // little to move a train. Setting the ZEN56's parameter 16 to 0 instead gives each channel a device of its own.
 
 private List channelNames() {
+  return rgbNames() + ["White"]
+}
+
+private List rgbNames() {
   return ["Red", "Green", "Blue"]
+}
+
+// The device the hub made for the colour device's white channel, chosen on a White track.
+private whiteDevice(int n) {
+  if (channel(n) != "White") return null
+  String id = setting(n, "whiteDevice")?.toString()
+  return id ? allDevices().find { it.id.toString() == id } : null
+}
+
+private String whiteId(int n) {
+  return whiteDevice(n)?.id?.toString()
+}
+
+private boolean isWhite(int n, device) {
+  return usesChannel(n, device) && channel(n) == "White"
 }
 
 private boolean hasChannels(device) {
@@ -712,8 +736,16 @@ private void channelInput(int n) {
   input(name: key(n, "channel"), type: "enum", title: "Color channel",
         description: "The channel of ${device.displayName} this train is wired to",
         options: options, defaultValue: first, required: true, submitOnChange: true)
-  paragraph "Up to three tracks can share ${device.displayName}, each on its own colour channel. For the white " +
-            "channel, use the white device the hub makes for it."
+  if (channel(n) == "White") {
+    List taken2 = trackList().findAll { it != n }.collectMany { deviceIds(it) + [whiteId(it)] }.findAll { it }
+    Map whites = allDevices().findAll { it.id.toString() != id && hasLevel(it) && !taken2.contains(it.id.toString()) }
+                             .collectEntries { [(it.id.toString()): it.displayName] }
+    input(name: key(n, "whiteDevice"), type: "enum", title: "White channel device",
+          description: "The device the hub made for the white channel of ${device.displayName}",
+          options: whites, required: true, submitOnChange: true)
+  }
+  paragraph "Up to four tracks can share ${device.displayName}, each on its own channel. White also needs the device " +
+            "the hub makes for the white channel: add it to the list at the top of the page and choose it here."
 }
 
 private int channelLevel(int n, device) {
@@ -723,22 +755,37 @@ private int channelLevel(int n, device) {
 // Each channel at the level of the train running on it, 0 for the rest.
 private Map channelMix(device) {
   Map mix = ["Red": 0, "Green": 0, "Blue": 0]
-  channelTracks(device).findAll { phase(it) == "running" }.each { t -> mix[channel(t)] = channelLevel(t, device) }
+  channelTracks(device).findAll { phase(it) == "running" && channel(it) != "White" }.each { t ->
+    mix[channel(t)] = channelLevel(t, device)
+  }
   return mix
 }
 
 // Called by send for whichever track changed. Every track on the device is marked as just commanded, so the report that
 // follows is not taken for a hand on the switch by one of the others.
 private void sendMix(device) {
-  channelTracks(device).each { t -> save(t, "commandAt" + device.id, now()) }
+  List tracks = channelTracks(device)
+  tracks.each { t -> save(t, "commandAt" + device.id, now()) }
   Map mix = channelMix(device)
-  if (mix.values().max() == 0) {
+  Integer white = tracks.find { channel(it) == "White" }
+  boolean whiteRuns = white != null && phase(white) == "running" && whiteDevice(white) != null
+  if (mix.values().max() == 0 && !whiteRuns) {
     device.off()
-    return
+  } else if (mix.values().max() == 0) {
+    // On for the white channel's sake, with the least colour it will take.
+    device.setColor([hue: 0, saturation: 0, level: 1])
+  } else {
+    Map hsv = toHsv(mix)
+    debug "${device.displayName}: red ${mix.Red}%, green ${mix.Green}%, blue ${mix.Blue}% as ${hsv}"
+    device.setColor(hsv)
   }
-  Map hsv = toHsv(mix)
-  debug "${device.displayName}: red ${mix.Red}%, green ${mix.Green}%, blue ${mix.Blue}% as ${hsv}"
-  device.setColor(hsv)
+  // After the colour, as a colour command may set white to 0 with it. Off as well as on, every time.
+  def w = white != null ? whiteDevice(white) : null
+  if (w) {
+    save(white, "commandAt" + w.id, now())
+    if (whiteRuns) w.setLevel(channelLevel(white, device))
+    else w.off()
+  }
 }
 
 // Red, green and blue from 0 to 100 as the hub's hue and saturation from 0 to 100 and level.
@@ -767,12 +814,13 @@ private int reportedChannel(device, String name) {
   double x = c * (1 - Math.abs((h / 60) % 2 - 1))
   List rgb = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] :
              h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x]
-  return Math.round(rgb[channelNames().indexOf(name)] + v - c) as int
+  return Math.round(rgb[rgbNames().indexOf(name)] + v - c) as int
 }
 
 // For repeatOff: a channel that should be off and is not. With none of the device's trains running, any on is wrong; with
 // some, only this channel's own level counts, allowing for the hue's rounding.
 private boolean channelStillOn(int n, device) {
+  if (isWhite(n, device)) return whiteDevice(n)?.currentValue("switch") == "on"
   if (device.currentValue("switch") != "on") return false
   if (channelMix(device).values().max() == 0) return true
   return reportedChannel(device, channel(n)) >= 10
@@ -918,6 +966,7 @@ private void setUpTrack(int n) {
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
   devices(n).each { device -> subscribe(device, "switch", "deviceHandler") }
+  if (whiteDevice(n)) subscribe(whiteDevice(n), "switch", "deviceHandler")
   showTrack(n)
 }
 
@@ -1062,10 +1111,10 @@ def deviceHandler(evt) {
   String id = evt.deviceId.toString()
   // A colour device can belong to several tracks, one to a channel (2026-12-20). Turned on or off by hand, it is every
   // one of them turned on or off.
-  List tracks = trackList().findAll { deviceIds(it).contains(id) }
+  List tracks = trackList().findAll { deviceIds(it).contains(id) || whiteId(it) == id }
   // Asked of every track before any acts: the first one started sends the device a command, which would make the
   // report look like the app's own to the rest.
-  Map commanded = tracks.collectEntries { n -> [(n): devices(n).any { it.id.toString() == id && justCommanded(n, it) }] }
+  Map commanded = tracks.collectEntries { n -> [(n): now() - ((saved(n, "commandAt" + id) ?: 0) as Long) < 10000] }
   tracks.each { n ->
     try {
       deviceChanged(n, id, evt.value as String, commanded[n] as boolean)
@@ -1077,7 +1126,8 @@ def deviceHandler(evt) {
 
 private void deviceChanged(int n, String id, String value, boolean commanded) {
   if (!trackSwitch(n)) return
-  def device = devices(n).find { it.id.toString() == id }
+  def device = devices(n).find { it.id.toString() == id } ?: (whiteId(n) == id ? whiteDevice(n) : null)
+  if (!device) return
   // An event can arrive after the device has changed again. Only how it is now counts.
   if (device.currentValue("switch", true) != value) return
 
@@ -1110,8 +1160,14 @@ def deviceOffAgain(Map data) {
 // standing at the outlet may have their hands on the layout.
 private void stopIfAllOff(int n) {
   List expected = devices(n).findAll { !usesLevel(n, it) || levelFor(n, it) > 0 }
-  if (!expected || expected.any { it.currentValue("switch", true) == "on" }) return
+  if (!expected || expected.any { isOnNow(n, it) }) return
   stopTrack(n, "turned off by hand at the device")
+}
+
+// A White track's train is on only while both its colour device and its white device are (2026-12-20).
+private boolean isOnNow(int n, device) {
+  boolean on = device.currentValue("switch", true) == "on"
+  return isWhite(n, device) ? on && whiteDevice(n)?.currentValue("switch", true) == "on" : on
 }
 
 private boolean justCommanded(int n, device) {
