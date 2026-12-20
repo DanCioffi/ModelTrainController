@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.68, also in appVersion() below. The driver has its own number.
+ * Version 2.2.69, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -51,7 +51,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.68"
+  return "2.2.69"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1813,12 +1813,19 @@ private List wantedTiles() {
     String id = trackSwitch(n).id.toString()
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
     if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
+    // The real device's own slider as well, for a Motor Controller track (2026-12-20, 2.2.69: "add tiles for the Motor
+    // Control devices too", the ZEN56 driver's channel devices). Moving it works the device directly: off or 0 stops the
+    // track, on starts its run, and a new level lasts until the app next sets one.
+    if (controlType(n) == "Motor Controller") {
+      devices(n).findAll { hasLevel(it) }.each { device -> wanted << [device: device.id.toString(), template: "dimmer"] }
+    }
   }
   // Only a sensor's first virtual device goes on a dashboard (2026-12-15), as its light: an Attribute tile of "tile".
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
     wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile"]
   }
-  return wanted
+  // One colour device on several channels' tracks is still one tile.
+  return wanted.unique { tileName(it) }
 }
 
 private String tileName(Map tile) {
