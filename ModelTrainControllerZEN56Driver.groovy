@@ -1,7 +1,7 @@
 /**
  * Model Train Controller ZEN56 - a Zooz ZEN56 800LR RGBW dimmer as four separate dimmers, one train to a channel.
  *
- * Version 1.0. It has its own number, apart from the app's.
+ * Version 1.1. It has its own number, apart from the app's.
  *
  * Written 2026-12-20 at the owner's request ("can you write a custom driver for hubitat for the ZEN56"), for four DC
  * tracks on one ZEN56, as in documents/ZEN56-Four-Trains-Wiring.png. Hubitat's own driver offers only one colour for
@@ -26,6 +26,7 @@ metadata {
 
     command "allChannelsOff"
     command "recreateChannels"
+    command "removeOtherChildren"
   }
 
   preferences {
@@ -78,6 +79,16 @@ private Map channelNames() {
   return ["R": "Red", "G": "Green", "B": "Blue", "W": "White"]
 }
 
+// The owner's names for the four (2026-12-20, 1.1: "label each one Motor Control - Track 1 - 4"), in the order of the
+// outputs, R, G, B, W. Given when a child is made or remade; a name changed on a child's own page is kept until then.
+private String channelLabel(String ch) {
+  return "Motor Control - Track " + (["R", "G", "B", "W"].indexOf(ch) + 1)
+}
+
+private List ourIds() {
+  return channels().keySet().collect { device.deviceNetworkId + "-" + it }
+}
+
 // Zooz's numbers for the colour components, used to ask for one.
 private Map componentIds() {
   return ["warmWhite": 0, "coldWhite": 1, "red": 2, "green": 3, "blue": 4]
@@ -105,6 +116,7 @@ void updated() {
 
 void configure() {
   createChannels()
+  listChildren()
   List cmds = []
   parameterSizes().each { number, size ->
     def value = settings["param" + number]
@@ -130,7 +142,7 @@ private void createChannels() {
   channels().keySet().each { ch ->
     String dni = device.deviceNetworkId + "-" + ch
     if (!getChildDevice(dni)) {
-      String label = "${device.displayName} ${channelNames()[ch]}"
+      String label = channelLabel(ch)
       try {
         addChildDevice("hubitat", "Generic Component Dimmer", dni, [name: label, label: label, isComponent: false])
         log.info "${device.displayName}: created ${label}"
@@ -141,9 +153,40 @@ private void createChannels() {
   }
 }
 
+// Makes any that are missing and gives all four their names again.
 void recreateChannels() {
   createChannels()
+  channels().keySet().each { ch ->
+    def child = getChildDevice(device.deviceNetworkId + "-" + ch)
+    if (child && child.label != channelLabel(ch)) {
+      child.setLabel(channelLabel(ch))
+      child.setName(channelLabel(ch))
+    }
+  }
+  listChildren()
   refresh()
+}
+
+// Children left by another driver, such as the white device Hubitat's own ZEN56 driver makes, which this one cannot use
+// (2026-12-20: "I only see 2 sub channel for white"). Take them out of the Model Train Controller app first.
+void removeOtherChildren() {
+  getChildDevices().findAll { !ourIds().contains(it.deviceNetworkId) }.each { child ->
+    log.info "${device.displayName}: removing ${child.displayName}, which this driver did not make"
+    try {
+      deleteChildDevice(child.deviceNetworkId)
+    } catch (Exception e) {
+      log.error "${device.displayName}: could not remove ${child.displayName}: ${e.message}. Is it still used by an app?"
+    }
+  }
+  listChildren()
+}
+
+// In the log, so what is under the ZEN56 can be seen whatever the Devices page shows.
+private void listChildren() {
+  getChildDevices().each { child ->
+    String whose = ourIds().contains(child.deviceNetworkId) ? "this driver's" : "left by another driver"
+    log.info "${device.displayName}: child ${child.displayName} (${whose})"
+  }
 }
 
 // --- The parent's own commands ------------------------------------------------------------------------------------
