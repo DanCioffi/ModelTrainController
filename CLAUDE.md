@@ -9,7 +9,8 @@ created and working. Not yet confirmed there: schedules, the countdown tile, det
 turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
 
 The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
-driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0.
+driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0, the ZEN56 driver at
+1.0.
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
@@ -19,7 +20,12 @@ and only for a file that changed.
 `ModelTrainControllerTrackDriver.groovy` is the driver behind every track's virtual device, and
 `ModelTrainControllerContactSensorDriver.groovy` behind every sensor's (the owner preferred one of its own,
 2026-12-15). They hold no logic: commands go to the app, and the app sets the device's state. Both go in Drivers
-Code.
+Code. `ModelTrainControllerZEN56Driver.groovy` (2026-12-20, optional in the manifest) is different: a Z-Wave driver for a
+real Zooz ZEN56 that makes four Generic Component Dimmer children, Red, Green, Blue and White, one train to each.
+Every change sends all four colour components at once from the levels it keeps (`sendLevels`), with the master level at
+99 while any is on and 0 with none; a child shows only what the ZEN56 reports back. It needs the ZEN56's parameter 16
+at 1 and never sends it; parameter 17 (animations) is always sent as 0. With it, the app needs no Color channel: each
+child is an ordinary dimmer.
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
