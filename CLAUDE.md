@@ -43,7 +43,16 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
-  other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15).
+  other track has. A device never belongs to two tracks, and a track has only one device (2026-12-15), except a colour
+  device (2026-12-20, 2.2.67).
+- **Color channel** (2026-12-20, `t3_channel`): a track whose device has `setColor`, such as the ZEN56, can take one
+  channel, Red, Green or Blue, or All (the whole device, as before). Up to three tracks share such a device, each on its
+  own channel (`freeDevices`, `sharedWith`). Hubitat gives an app no per-channel command, so `sendMix` sends the colour
+  mixed from every running train on the device by `setColor` (hue, saturation, level), and `off()` once none is running.
+  The hue's 100 steps can leave about 2% of a running channel's level on one meant to be off. White is not offered: a train
+  on the white channel uses the hub's white child device, or parameter 16 at 0 gives each channel a device of its own. The
+  device turned on or off by hand is every track on it turned on or off; `deviceHandler` asks `justCommanded` of all of
+  them before any acts. `repeatOff` reads a channel's level back from the device's hue, saturation and level.
 - **Control Type**, per track: Outlet, Switch (the default), Motor Controller, Dimmer or Relay. (Contact
   Sensor was one for a day; a track saved with it reads as Switch.)
   Outlet and Relay work as Switch does, and only name the virtual device differently. Motor Controller (first
