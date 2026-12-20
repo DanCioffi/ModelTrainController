@@ -1,12 +1,12 @@
 /**
  * Model Train Controller ZEN56 - a Zooz ZEN56 800LR RGBW dimmer as four separate dimmers, one train to a channel.
  *
- * Version 1.1. It has its own number, apart from the app's.
+ * Version 1.2. It has its own number, apart from the app's.
  *
  * Written 2026-12-20 at the owner's request ("can you write a custom driver for hubitat for the ZEN56"), for four DC
  * tracks on one ZEN56, as in documents/ZEN56-Four-Trains-Wiring.png. Hubitat's own driver offers only one colour for
  * the whole device, so the app had to mix every train's level into one colour, leaving 1 or 2% on a channel meant to be
- * off. This driver makes a child dimmer for each channel, Red, Green, Blue and White, and sets each one exactly.
+ * off. This driver makes a child dimmer for each channel, R, G, B and W, and sets each one exactly.
  *
  * Every change sends all four channels at once, from the levels kept here, so no channel is ever left to whatever the
  * device last had. The device's own master level is kept at full while any channel is on, and set to 0 with them all off.
@@ -30,6 +30,9 @@ metadata {
   }
 
   preferences {
+    input name: "firstTrack", type: "number", title: "First track number",
+          description: "The channel devices are Motor Control - Track this number to this number + 3. Use 5 on a second ZEN56.",
+          range: "1..996", defaultValue: 1
     input name: "whiteComponent", type: "enum", title: "Colour component of the W channel",
           description: "Warm white on the ZEN56. Change it only if the White child does not work the W output.",
           options: ["warmWhite": "Warm white", "coldWhite": "Cold white"], defaultValue: "warmWhite"
@@ -75,14 +78,23 @@ private Map channels() {
   return ["R": "red", "G": "green", "B": "blue", "W": (settings.whiteComponent ?: "warmWhite")]
 }
 
+// The colour names 1.0 gave its children, kept only to recognise them for renaming.
 private Map channelNames() {
   return ["R": "Red", "G": "Green", "B": "Blue", "W": "White"]
 }
 
 // The owner's names for the four (2026-12-20, 1.1: "label each one Motor Control - Track 1 - 4"), in the order of the
-// outputs, R, G, B, W. Given when a child is made or remade; a name changed on a child's own page is kept until then.
+// outputs, R, G, B, W, numbered on from First track number, with no colour shown (1.2: "number each child individually,
+// I don't need the color displayed either").
 private String channelLabel(String ch) {
-  return "Motor Control - Track " + (["R", "G", "B", "W"].indexOf(ch) + 1)
+  int first = (settings.firstTrack ?: 1) as Integer
+  return "Motor Control - Track " + (first + ["R", "G", "B", "W"].indexOf(ch))
+}
+
+// A label this driver gave, by its numbering or 1.0's colour names, is brought up to date. One the owner typed is kept.
+private boolean givenLabel(String label) {
+  return label == null || label ==~ /Motor Control - Track \d+/ ||
+         channelNames().values().any { label == device.displayName + " " + it }
 }
 
 private List ourIds() {
@@ -116,6 +128,7 @@ void updated() {
 
 void configure() {
   createChannels()
+  renameChannels(false)
   listChildren()
   List cmds = []
   parameterSizes().each { number, size ->
@@ -156,15 +169,21 @@ private void createChannels() {
 // Makes any that are missing and gives all four their names again.
 void recreateChannels() {
   createChannels()
+  renameChannels(true)
+  listChildren()
+  refresh()
+}
+
+// Every child to its number. Recreate Channels renames all four; Configure and Save only those with a label of ours.
+private void renameChannels(boolean all) {
   channels().keySet().each { ch ->
     def child = getChildDevice(device.deviceNetworkId + "-" + ch)
-    if (child && child.label != channelLabel(ch)) {
+    if (child && child.label != channelLabel(ch) && (all || givenLabel(child.label))) {
+      log.info "${device.displayName}: renaming ${child.label} to ${channelLabel(ch)}"
       child.setLabel(channelLabel(ch))
       child.setName(channelLabel(ch))
     }
   }
-  listChildren()
-  refresh()
 }
 
 // Children left by another driver, such as the white device Hubitat's own ZEN56 driver makes, which this one cannot use
@@ -225,14 +244,14 @@ void componentOn(cd) {
   String ch = channelOf(cd)
   if (!ch) return
   setChannel(ch, lastLevel(ch))
-  sendLevels("${channelNames()[ch]} on")
+  sendLevels("${channelLabel(ch)} on")
 }
 
 void componentOff(cd) {
   String ch = channelOf(cd)
   if (!ch) return
   setChannel(ch, 0)
-  sendLevels("${channelNames()[ch]} off")
+  sendLevels("${channelLabel(ch)} off")
 }
 
 void componentSetLevel(cd, level, duration = null) {
@@ -241,7 +260,7 @@ void componentSetLevel(cd, level, duration = null) {
   int wanted = percent(level)
   setChannel(ch, wanted)
   if (wanted > 0) state["last" + ch] = wanted
-  sendLevels("${channelNames()[ch]} at ${wanted}%")
+  sendLevels("${channelLabel(ch)} at ${wanted}%")
 }
 
 void componentRefresh(cd) {

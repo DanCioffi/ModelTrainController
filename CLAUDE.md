@@ -22,7 +22,8 @@ and only for a file that changed.
 2026-12-15). They hold no logic: commands go to the app, and the app sets the device's state. Both go in Drivers
 Code. `ModelTrainControllerZEN56Driver.groovy` (2026-12-20, optional in the manifest) is different: a Z-Wave driver for a
 real Zooz ZEN56 that makes four Generic Component Dimmer children, one train to each, labelled "Motor Control -
-Track 1" to "Track 4" for the R, G, B and W outputs (1.1, the owner's names). Remove Other Children deletes children
+Track 1" to "Track 4" for the R, G, B and W outputs (1.1, the owner's names), numbered from the First track number
+setting with no colour shown (1.2); Configure renames only labels the driver gave, Recreate Channels all four. Remove Other Children deletes children
 another driver left, such as the built-in driver's white device.
 Every change sends all four colour components at once from the levels it keeps (`sendLevels`), with the master level at
 99 while any is on and 0 with none; a child shows only what the ZEN56 reports back. It needs the ZEN56's parameter 16
