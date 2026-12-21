@@ -20,7 +20,7 @@ and only for a file that changed.
 `ModelTrainControllerTrackDriver.groovy` is the driver behind every track's virtual device, and
 `ModelTrainControllerContactSensorDriver.groovy` behind every sensor's (the owner preferred one of its own,
 2026-12-15). They hold no logic: commands go to the app, and the app sets the device's state. Both go in Drivers
-Code. `ModelTrainControllerZEN56Driver.groovy` (2026-12-20, optional in the manifest) is different: a Z-Wave driver for a
+Code. `ModelTrainControllerZEN56Driver.groovy` (2026-12-20, required in the manifest since the same day) is different: a Z-Wave driver for a
 real Zooz ZEN56 that makes four Generic Component Dimmer children, one train to each, labelled "Motor Control -
 Track 1" to "Track 4" for the R, G, B and W outputs (1.1, the owner's names), numbered from the First track number
 setting with no colour shown (1.2); Configure renames only labels the driver gave, Recreate Channels all four. Remove Other Children deletes children
