@@ -49,6 +49,13 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 
 - **Master switch.** On, the tracks may run; off, every track shuts down and stays down. It can have a
   daily start and end time. They act as the moment passes, so turning it by hand holds until the next.
+  It also turns off once it has been on for the longest-run limit (2026-12-21, 2.2.71, `masterLimitAt`, `masterOnAt`,
+  with `everyMinute` as the second timer), and its tile counts down in hours, minutes and seconds to the earlier of that
+  and its end time, or to its start time while off. For that it is on the track driver, not the hub's Virtual Switch:
+  2.2.71 replaced the old master once (`masterReplaced`), on or off as it was, taking its tile off the dashboards. Its
+  commands reach `trackOn` and so on, which hand them to `setMaster`; every turn of the master goes through `setMaster`.
+  Its tile is the track tile's page (`/master` mappings) with `hms` and `plain` set: hours always shown, and the
+  dashboard's own colours.
 - **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
@@ -84,7 +91,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Start Delay** in minutes and seconds (seconds 2026-12-18, `t3_startDelaySeconds` and so on), on every track: how long after that moment the track
   turns on, so tracks can be staggered. Turning a track on by hand does not wait for it.
 - **Run time** in minutes and seconds; 0 is continuous, up to the app's longest-run limit (12 hours unless
-  changed).
+  changed; hours and minutes since 2026-12-21, `maxHours`, `maxMinutes`).
 - **Delay time** in minutes and seconds off between runs; 0 means run once. Not the same as the start delay.
 - **Schedule**: a window between two of set time, sunset and sunrise, on chosen days.
 - **Track virtual device**: shows whether the track is on, and is the manual override, from a
@@ -138,7 +145,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
-  `updateDashboards()`. Tiles: Switch for the master, the countdown for each track, Dimmer as well
+  `updateDashboards()`. Tiles: the countdown page for the master (a Switch tile until 2.2.71), the countdown for each track, Dimmer as well
   for a track with a level, a Dimmer tile of each real device with a level on a Motor Controller track (2026-12-20, 2.2.69,
   for the ZEN56 driver's channel devices; never taken off again by the app), and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Sensor Device 1's run counts down to its State After its Cycle, "2:10 to Hold" (2026-12-17, `sensorRunsTo`); a run of Device 2's to Off. Otherwise its text is Off, or Master is off (2026-12-17; the owner tried the track's next change and chose this). Its background is sensor 1's own state: dark green triggered (#347739), otherwise red (2026-12-16), now the colour chosen at the top of Sensors, `sensorColour()`, the tracks' `trackBlue()` until one is (2026-12-17). Every red on
   the tiles is the dashboard's own off-switch background, read from the layout's `customColors` into `atomicState.offRed`
