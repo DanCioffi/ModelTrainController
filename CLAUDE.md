@@ -52,7 +52,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   It also turns off once it has been on for the longest-run limit (2026-12-21, 2.2.71, `masterLimitAt`, `masterOnAt`,
   with `everyMinute` as the second timer), and its tile counts down in hours, minutes and seconds to the earlier of that
   and its end time, or to its start time while off. For that it is on the track driver, not the hub's Virtual Switch:
-  2.2.71 replaced the old master once (`masterReplaced`), on or off as it was, taking its tile off the dashboards. Its
+  2.2.71 replaced the old master once (`masterReplaced`), on or off as it was, taking its tile off the dashboards;
+  `initialize` keeps the device in a local, as the hub can return a deleted device straight after (2.2.72). Its
   commands reach `trackOn` and so on, which hand them to `setMaster`; every turn of the master goes through `setMaster`.
   Its tile is the track tile's page (`/master` mappings) with `hms` and `plain` set: hours always shown, and the
   dashboard's own colours.

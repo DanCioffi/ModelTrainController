@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.71, also in appVersion() below. The driver has its own number.
+ * Version 2.2.72, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -55,7 +55,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.71"
+  return "2.2.72"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -856,16 +856,25 @@ def initialize() {
   // tile goes from every dashboard and the new one's is added. A rule that used the old master has to be pointed at the
   // new one: the owner chose this over a second master tile.
   Boolean wasOn = null
-  def old = masterSwitch()
+  // Looked up once and kept, as a track's is: straight after the delete the hub may still answer with the master that is
+  // gone, and none would be made (2026-12-21, 2.2.72: 2.2.71 left the owner with no master and no tile).
+  def master = masterSwitch()
   // Once only: a master that fell back to the hub's own switch is not deleted again by every Done.
-  if (old && old.typeName != "Model Train Controller Track" && !atomicState.masterReplaced) {
-    atomicState.masterReplaced = true
-    wasOn = old.currentValue("switch", true) == "on"
-    queueTileRemoval([old.id.toString()])
-    deleteChildDevice(masterId())
-    log.warn "${masterName()}: replaced by one that shows a countdown. Point any rule that used it at the new one."
+  if (master && master.typeName != "Model Train Controller Track" && !atomicState.masterReplaced) {
+    String oldId = master.id.toString()
+    try {
+      wasOn = master.currentValue("switch", true) == "on"
+      deleteChildDevice(masterId())
+      atomicState.masterReplaced = true
+      queueTileRemoval([oldId])
+      master = null
+      log.warn "${masterName()}: replaced by one that shows a countdown. Point any rule that used it at the new one."
+    } catch (Exception e) {
+      // Kept as it is, with no countdown, rather than the save stopping here before the tracks are set up.
+      log.error "${masterName()}: could not be replaced by one with a countdown: ${e.message}"
+    }
   }
-  if (!masterSwitch()) {
+  if (!master) {
     def created = null
     try {
       created = addChildDevice("modelTrainController", "Model Train Controller Track", masterId(),
@@ -879,18 +888,19 @@ def initialize() {
     // A new master starts off: adding the app must never be what starts a train. One replacing a master that was on
     // stays on, so the trains running are not stopped by a Done.
     created.sendEvent(name: "switch", value: wasOn ? "on" : "off")
+    master = created
     log.info "Created the master switch, ${masterName()}"
   }
   // Only when the name here has changed, so a label given on the device's own page is not undone by every Done.
   String before = atomicState.masterLabel ?: masterName()
-  String label = masterSwitch().label
+  String label = master.label
   if (before != masterName()) {
     label = masterName()
-    masterSwitch().setLabel(label)
+    master.setLabel(label)
   }
   atomicState.masterLabel = masterName()
-  matchName(masterSwitch(), label)
-  subscribe(masterSwitch(), "switch", "masterHandler")
+  matchName(master, label)
+  subscribe(master, "switch", "masterHandler")
   // unschedule() took the master's limit with it; a changed limit counts from when the master went on.
   if (masterIsOn()) {
     if (atomicState.masterOnAt == null) atomicState.masterOnAt = now()
