@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.72, also in appVersion() below. The driver has its own number.
+ * Version 2.2.73, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -55,7 +55,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.72"
+  return "2.2.73"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1659,8 +1659,13 @@ def tilePage() {
 
 // --- The master's tile (2026-12-21) -------------------------------------------------------------------------------
 // The track tile's page, with the master's switch and, while it is on, hours, minutes and seconds to its off: the earlier
-// of its end time and its limit. Off, it counts down to its start time if it has one. It keeps the dashboard's own
-// colours, as the owner wanted for the master (2026-12-18).
+// of its end time and its limit. Off, it counts down to its start time if it has one. Its background is green
+// (2026-12-21, 2.2.73: "I want its background green"), the dark green of a triggered sensor; until then it kept the
+// dashboard's own colours, as the owner had wanted for the master (2026-12-18).
+
+private String masterGreen() {
+  return "#347739"
+}
 
 private void showMaster() {
   def master = masterSwitch()
@@ -1671,7 +1676,8 @@ private void showMaster() {
     return
   }
   Map next = masterNext()
-  String version = (masterIsOn().toString() + next?.at + next?.to + offRed() + appVersion() + master.displayName).hashCode().toString()
+  String version = (masterIsOn().toString() + next?.at + next?.to + offRed() + appVersion() + master.displayName +
+                    masterGreen()).hashCode().toString()
   master.sendEvent(name: "tile", value: "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" +
                    app.id + "/master?access_token=" + token + "&amp;v=" + version +
                    "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>")
@@ -1690,7 +1696,7 @@ private String masterJson() {
   Map next = masterNext()
   Long left = next ? (next.at as Long) - now() : null
   return groovy.json.JsonOutput.toJson([on: masterIsOn(), master: true, left: left, to: next?.to, stopped: null,
-                                       name: masterSwitch()?.displayName, hms: true, plain: true])
+                                       name: masterSwitch()?.displayName, hms: true])
 }
 
 // Every way the master is turned, so its own driver and the hub's Virtual Switch, if that had to be used, both work.
@@ -1719,7 +1725,7 @@ def masterTileTurn() {
 def masterTilePage() {
   if (!masterSwitch()) return render(status: 404, contentType: "text/plain", data: "No master switch")
   return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", masterJson())
-                                                         .replace("OFF_RED", offRed()).replace("TRACK_BLUE", "transparent"))
+                                                         .replace("OFF_RED", offRed()).replace("TRACK_BLUE", masterGreen()))
 }
 
 private String tileHtml() {

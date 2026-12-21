@@ -55,8 +55,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   2.2.71 replaced the old master once (`masterReplaced`), on or off as it was, taking its tile off the dashboards;
   `initialize` keeps the device in a local, as the hub can return a deleted device straight after (2.2.72). Its
   commands reach `trackOn` and so on, which hand them to `setMaster`; every turn of the master goes through `setMaster`.
-  Its tile is the track tile's page (`/master` mappings) with `hms` and `plain` set: hours always shown, and the
-  dashboard's own colours.
+  Its tile is the track tile's page (`/master` mappings) with `hms` set, hours always shown, on a green
+  background, `masterGreen()` (2.2.73; the dashboard's own colours before).
 - **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no
