@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.70, also in appVersion() below. The driver has its own number.
+ * Version 2.2.71, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -44,6 +44,10 @@ mappings {
   path("/sensor/:c") { action: [GET: "sensorTilePage"] }
   path("/sensor/:c/state") { action: [GET: "sensorTileState"] }
   path("/sensor/:c/press") { action: [POST: "sensorTilePressed"] }
+  // The master's tile, a switch and its countdown (2026-12-21).
+  path("/master") { action: [GET: "masterTilePage"] }
+  path("/master/state") { action: [GET: "masterTileState"] }
+  path("/master/turn/:to") { action: [POST: "masterTileTurn"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -51,7 +55,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.70"
+  return "2.2.71"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -228,10 +232,14 @@ def mainPage() {
       }
     }
     section("<b>Safety</b>") {
-      input(name: "maxHours", type: "number",
-            title: "Longest any track may stay on without a break (hours, 1 to 168)",
-            description: "Also applies to a run time of 0 (continuous), but not to a perpetual track",
-            defaultValue: 12, range: "1..168", required: true)
+      // Minutes beside the hours (2026-12-21). It is the master's limit too: its tile counts it down, and at zero the
+      // master turns off.
+      paragraph "<b>Longest any track may stay on without a break</b>. Also applies to a run time of 0 (continuous), but " +
+                "not to a perpetual track. The master switch turns off once it has been on this long, and its tile counts it down."
+      input(name: "maxHours", type: "number", title: "Hours (0 to 168)",
+            defaultValue: 12, range: "0..168", required: true, width: 3)
+      input(name: "maxMinutes", type: "number", title: "Minutes (0 to 59)",
+            defaultValue: 0, range: "0..59", required: false, width: 3)
     }
     section("<b>Logging</b>") {
       input(name: "logEnable", type: "bool", title: "Debug logging (turns itself off after 30 minutes)",
@@ -843,11 +851,34 @@ def updated() {
 }
 
 def initialize() {
+  // The hub's Virtual Switch has no attribute for a countdown, so the master moved to the tracks' driver (2026-12-21,
+  // 2.2.71: "On the Master switch tile, put a countdown"). An older master is replaced once, on or off as it was; its
+  // tile goes from every dashboard and the new one's is added. A rule that used the old master has to be pointed at the
+  // new one: the owner chose this over a second master tile.
+  Boolean wasOn = null
+  def old = masterSwitch()
+  // Once only: a master that fell back to the hub's own switch is not deleted again by every Done.
+  if (old && old.typeName != "Model Train Controller Track" && !atomicState.masterReplaced) {
+    atomicState.masterReplaced = true
+    wasOn = old.currentValue("switch", true) == "on"
+    queueTileRemoval([old.id.toString()])
+    deleteChildDevice(masterId())
+    log.warn "${masterName()}: replaced by one that shows a countdown. Point any rule that used it at the new one."
+  }
   if (!masterSwitch()) {
-    def created = addChildDevice("hubitat", "Virtual Switch", masterId(),
-                                 [name: masterName(), label: masterName(), isComponent: false])
-    // A new master starts off: adding the app must never be what starts a train.
-    created.off()
+    def created = null
+    try {
+      created = addChildDevice("modelTrainController", "Model Train Controller Track", masterId(),
+                               [name: masterName(), label: masterName(), isComponent: false])
+    } catch (Exception e) {
+      // The trains still need a master: the hub's own, with no countdown, until the driver is installed.
+      log.error "${masterName()}: could not use the driver Model Train Controller Track, so it has no countdown: ${e.message}"
+      created = addChildDevice("hubitat", "Virtual Switch", masterId(),
+                               [name: masterName(), label: masterName(), isComponent: false])
+    }
+    // A new master starts off: adding the app must never be what starts a train. One replacing a master that was on
+    // stays on, so the trains running are not stopped by a Done.
+    created.sendEvent(name: "switch", value: wasOn ? "on" : "off")
     log.info "Created the master switch, ${masterName()}"
   }
   // Only when the name here has changed, so a label given on the device's own page is not undone by every Done.
@@ -860,6 +891,14 @@ def initialize() {
   atomicState.masterLabel = masterName()
   matchName(masterSwitch(), label)
   subscribe(masterSwitch(), "switch", "masterHandler")
+  // unschedule() took the master's limit with it; a changed limit counts from when the master went on.
+  if (masterIsOn()) {
+    if (atomicState.masterOnAt == null) atomicState.masterOnAt = now()
+    scheduleMasterLimit()
+  } else {
+    atomicState.masterOnAt = null
+  }
+  showMaster()
   atomicState.driverMissing = false
   eachTrack("set up") { n -> setUpTrack(n) }
   sensorList().each { c ->
@@ -1039,6 +1078,14 @@ private void warnOfRemovedDevices(int n) {
 
 def masterHandler(evt) {
   log.info "Master switch turned ${evt.value}"
+  // The master's own limit, the longest a track may stay on (2026-12-21), counts from here.
+  if (evt.value == "on") {
+    atomicState.masterOnAt = now()
+    scheduleMasterLimit()
+  } else {
+    atomicState.masterOnAt = null
+  }
+  showMaster()
   // The master, off or on, is one of the two things that end a sensor's stop.
   eachTrack("release") { n -> save(n, "stoppedBy", null) }
   // A sensor's finished cycle belongs to the time the master was on: turned off or on, every sensor starts afresh.
@@ -1064,17 +1111,31 @@ def masterHandler(evt) {
 // --- Turned on or off by hand ----------------------------------------------------------------------------------
 
 // From the track's virtual device: a dashboard, a rule, a voice assistant.
+// The master is on the tracks' driver too (2026-12-21), and its commands come here the same way.
 void trackOn(String deviceId) {
+  if (deviceId == masterId()) {
+    setMaster("on", "turned on by hand")
+    return
+  }
   Integer n = trackOf(deviceId)
   if (n != null) turnOnByHand(n, "turned on by hand")
 }
 
 void trackOff(String deviceId) {
+  if (deviceId == masterId()) {
+    setMaster("off", "turned off by hand")
+    return
+  }
   Integer n = trackOf(deviceId)
   if (n != null) turnOffByHand(n, "turned off by hand")
 }
 
 void trackSetLevel(String deviceId, level) {
+  // The master has no level. Zero is still a way of saying off.
+  if (deviceId == masterId()) {
+    if (withinPercent(level) == 0) setMaster("off", "level set to 0")
+    return
+  }
   Integer n = trackOf(deviceId)
   if (n == null) return
   int wanted = withinPercent(level)
@@ -1181,6 +1242,13 @@ private boolean justCommanded(int n, device) {
 def everyMinute() {
   // Turning the master on starts the tracks through its own event; checking them as well would start them twice.
   if (checkMasterTimes() == "on") return
+  // The second timer behind the master's limit (2026-12-21), with the same half minute's grace the tracks have.
+  Long limit = masterLimitAt()
+  if (limit != null && now() > limit + 30000) {
+    log.warn "${masterName()}: its limit's timer did not fire, so the minute check is turning it off"
+    setMaster("off", "it has been on for the longest time a track may stay on")
+  }
+  showMaster()
   boolean masterOn = masterIsOn()
   eachTrack("check") { n ->
     checkTrack(n, masterOn)
@@ -1211,10 +1279,41 @@ def masterEndAgain() {
 
 private String turnMaster(String to) {
   if (!masterSwitch() || masterIsOn() == (to == "on")) return null
-  log.info "${masterName()}: turning ${to}, it is the ${to == 'on' ? 'start' : 'end'} time"
-  if (to == "on") masterSwitch().on()
-  else masterSwitch().off()
+  setMaster(to, "it is the ${to == 'on' ? 'start' : 'end'} time")
   return to
+}
+
+// The master has been on as long as any track may stay on (2026-12-21: "put a countdown ... based on Longest any track
+// may stay on without a break"; the owner chose for it to turn off at zero). Late or early, it asks the clock.
+def masterLimitReached() {
+  Long limit = masterLimitAt()
+  if (limit == null) return
+  if (now() < limit - 1000) {
+    scheduleMasterLimit()
+    return
+  }
+  setMaster("off", "it has been on for the longest time a track may stay on")
+}
+
+private void scheduleMasterLimit() {
+  Long limit = masterLimitAt()
+  if (limit == null) return
+  long seconds = (limit - now()).intdiv(1000) as long
+  runIn(seconds < 1 ? 1 : seconds, "masterLimitReached")
+}
+
+// When the master's limit ends it, or null while it is off.
+private Long masterLimitAt() {
+  if (!masterIsOn() || atomicState.masterOnAt == null) return null
+  return (atomicState.masterOnAt as Long) + maxRunSeconds() * 1000
+}
+
+// What ends the master's time on first: its end time or its limit.
+private Long masterEndsAt() {
+  Long end = nextMoment("masterEndTime")
+  Long limit = masterLimitAt()
+  if (end == null) return limit
+  return limit != null && limit < end ? limit : end
 }
 
 private void checkTrack(int n, boolean masterOn) {
@@ -1425,7 +1524,8 @@ private Map nextChange(int n) {
   if (heldOn(n)) return null
   String current = phase(n)
   Map window = hasSchedule(n) ? currentWindow(n) : null
-  Long masterEnd = masterIsOn() ? nextMoment("masterEndTime") : null
+  // The master's limit ends it as surely as its end time (2026-12-21).
+  Long masterEnd = masterIsOn() ? masterEndsAt() : null
   // Whatever the track's own times say, it goes no further than its schedule or the master's end time.
   long limit = farFuture()
   if (window) limit = window.end as Long
@@ -1472,7 +1572,7 @@ private List masterSessions() {
   List sessions = []
   long after = now()
   if (masterIsOn()) {
-    Long end = nextMoment("masterEndTime")
+    Long end = masterEndsAt()
     sessions << [from: now(), until: end ?: farFuture(), current: true]
     after = end ?: farFuture()
   }
@@ -1547,6 +1647,71 @@ def tilePage() {
   return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", trackBlue()))
 }
 
+// --- The master's tile (2026-12-21) -------------------------------------------------------------------------------
+// The track tile's page, with the master's switch and, while it is on, hours, minutes and seconds to its off: the earlier
+// of its end time and its limit. Off, it counts down to its start time if it has one. It keeps the dashboard's own
+// colours, as the owner wanted for the master (2026-12-18).
+
+private void showMaster() {
+  def master = masterSwitch()
+  if (!master?.hasAttribute("tile")) return
+  String token = atomicState.accessToken
+  if (!token) {
+    master.sendEvent(name: "tile", value: "Turn on OAuth for Model Train Controller in Apps Code")
+    return
+  }
+  Map next = masterNext()
+  String version = (masterIsOn().toString() + next?.at + next?.to + offRed() + appVersion() + master.displayName).hashCode().toString()
+  master.sendEvent(name: "tile", value: "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" +
+                   app.id + "/master?access_token=" + token + "&amp;v=" + version +
+                   "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>")
+}
+
+private Map masterNext() {
+  if (masterIsOn()) {
+    Long end = masterEndsAt()
+    return end == null ? null : [at: end, to: "Off"]
+  }
+  Long start = nextMoment("masterStartTime")
+  return start == null ? null : [at: start, to: "On"]
+}
+
+private String masterJson() {
+  Map next = masterNext()
+  Long left = next ? (next.at as Long) - now() : null
+  return groovy.json.JsonOutput.toJson([on: masterIsOn(), master: true, left: left, to: next?.to, stopped: null,
+                                       name: masterSwitch()?.displayName, hms: true, plain: true])
+}
+
+// Every way the master is turned, so its own driver and the hub's Virtual Switch, if that had to be used, both work.
+private void setMaster(String to, String reason) {
+  def master = masterSwitch()
+  if (!master || masterIsOn() == (to == "on")) return
+  log.info "${masterName()}: turning ${to}, ${reason}"
+  // Set before the event, so the tile's answer to its own switch already has the countdown. masterHandler sets it again.
+  if (to == "on") atomicState.masterOnAt = now()
+  if (master.hasAttribute("tile")) master.sendEvent(name: "switch", value: to)
+  else if (to == "on") master.on()
+  else master.off()
+}
+
+def masterTileState() {
+  if (!masterSwitch()) return render(status: 404, contentType: "text/plain", data: "No master switch")
+  return render(status: 200, contentType: "application/json", data: masterJson())
+}
+
+def masterTileTurn() {
+  if (!masterSwitch()) return render(status: 404, contentType: "text/plain", data: "No master switch")
+  if (params.to in ["on", "off"]) setMaster(params.to as String, "turned ${params.to} from its dashboard tile")
+  return render(status: 200, contentType: "application/json", data: masterJson())
+}
+
+def masterTilePage() {
+  if (!masterSwitch()) return render(status: 404, contentType: "text/plain", data: "No master switch")
+  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", masterJson())
+                                                         .replace("OFF_RED", offRed()).replace("TRACK_BLUE", "transparent"))
+}
+
 private String tileHtml() {
   return '''<!DOCTYPE html>
 <html lang="en">
@@ -1598,7 +1763,8 @@ private String tileHtml() {
   function clock(seconds) {
     var hours = Math.floor(seconds / 3600);
     var minutes = Math.floor(seconds / 60) % 60;
-    return (hours ? hours + ":" + two(minutes) : minutes) + ":" + two(seconds % 60);
+    // The master's always has its hours, 0:04:59 (2026-12-21: "hours, minutes & seconds").
+    return (hours || state.hms ? hours + ":" + two(minutes) : minutes) + ":" + two(seconds % 60);
   }
 
   function secondsLeft() {
@@ -1616,9 +1782,12 @@ private String tileHtml() {
       if (!tile) return;
       tile.style.setProperty("position", "relative", "important");
       tile.style.setProperty("padding", "0", "important");
-      tile.style.setProperty("background", colour, "important");
-      tile.style.setProperty("box-shadow", "none", "important");
-      tile.style.setProperty("border-color", colour, "important");
+      // The master's keeps the dashboard's own colours (2026-12-21), and is only laid out.
+      if (colour) {
+        tile.style.setProperty("background", colour, "important");
+        tile.style.setProperty("box-shadow", "none", "important");
+        tile.style.setProperty("border-color", colour, "important");
+      }
       Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
         box.style.setProperty("position", "static", "important");
       });
@@ -1627,7 +1796,7 @@ private String tileHtml() {
       // The same device's other tiles on this dashboard, such as a track's Dimmer tile (2026-12-18: "Color the dimmer
       // tiles too"), found by the device's name in their titles: a tile's number can change, its title does not.
       var name = (state.name || "").trim();
-      if (!name) return;
+      if (!name || !colour) return;
       Array.prototype.forEach.call(tile.ownerDocument.querySelectorAll(".tile"), function (other) {
         var heading = other === tile ? null : other.querySelector(".tile-title");
         if (heading && heading.textContent.trim() === name) other.style.setProperty("background", colour, "important");
@@ -1636,7 +1805,7 @@ private String tileHtml() {
   }
 
   function draw() {
-    fillTile("TRACK_BLUE");
+    fillTile(state.plain ? null : "TRACK_BLUE");
     button.setAttribute("aria-checked", state.on ? "true" : "false");
     names.textContent = state.name || "";
     time.className = state.stopped ? "long" : "";
@@ -1809,7 +1978,11 @@ private List chosenDashboards() {
 // a dimmer tile as well to set it by.
 private List wantedTiles() {
   List wanted = []
-  if (masterSwitch()) wanted << [device: masterSwitch().id.toString(), template: "switches"]
+  // The master's countdown page (2026-12-21), or the hub's Switch tile for a master the driver could not be used for.
+  if (masterSwitch()) {
+    boolean ours = masterSwitch().hasAttribute("tile")
+    wanted << [device: masterSwitch().id.toString(), template: ours ? "attribute" : "switches", templateExtra: ours ? "tile" : null]
+  }
   trackList().findAll { trackSwitch(it) }.each { n ->
     String id = trackSwitch(n).id.toString()
     wanted << [device: id, template: "attribute", templateExtra: "tile"]
@@ -1937,6 +2110,8 @@ private Map withWrappedNames(Map layout, Map names) {
   // tile's page are not positioned, so the page covers the tile from edge to edge.
   List sensorIds = sensorList().collect { sensorDevice(it, 1)?.id?.toString() }.findAll { it }
   List trackIds = trackList().collect { trackSwitch(it)?.id?.toString() }.findAll { it }
+  // The master's countdown page is laid out as a track's is (2026-12-21).
+  if (masterSwitch()?.hasAttribute("tile")) trackIds << masterSwitch().id.toString()
   List rules = layout.tiles.findAll { names[it.device?.toString()] }.collect { tile ->
     String title = "#tile-" + tile.id + " .tile-title"
     // No colour is set here any more (2026-12-18: "I only want my virtual devices, not including the master switch, to be
@@ -2466,10 +2641,12 @@ private long minutes(int n, String name, long unset) {
   return value == null ? unset : value as Long
 }
 
+// Hours and, since 2026-12-21, minutes. Hours left empty are the 12 they always were; at least a minute in all.
 private long maxRunSeconds() {
-  long hours = (settings.maxHours ?: 12) as Long
-  if (hours < 1) hours = 1
-  return hours * 3600
+  long hours = settings.maxHours == null ? 12 : settings.maxHours as Long
+  long minutes = settings.maxMinutes == null ? 0 : settings.maxMinutes as Long
+  long seconds = hours * 3600 + minutes * 60
+  return seconds < 60 ? 60 : seconds
 }
 
 // Continuous still has an end. Only a perpetual track is ever turned on without an off to follow it.
