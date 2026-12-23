@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.2.73, also in appVersion() below. The driver has its own number.
+ * Version 2.3.1, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -55,7 +55,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.2.73"
+  return "2.3.1"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -112,62 +112,12 @@ def mainPage() {
       }
     }
 
-    groupRow("tracks", "Tracks & Devices", tracks.size() == 1 ? "1 track" : "${tracks.size()} tracks")
-    if (groupOpen("tracks")) {
-    section("<b>Outlets, Switches, Motor Controllers, Dimmers and Relays</b>") {
-      // The app cannot turn off a device that is no longer selected, so the lists are locked while a track runs.
-      if (tracks.any { phase(it) == "running" }) {
-        paragraph "In use: ${deviceNames(allDevices())}. Turn the master switch off to change this list."
-      } else {
-        input(name: "allDevices", type: "capability.switch",
-              title: "Every Outlet, Switch, Motor Controller, Dimmer and Relay the Trains Use",
-              description: "Choose them all here, then give each track its own below",
-              multiple: true, required: true, submitOnChange: true)
-      }
-    }
-
-    section("<b>Tracks & Devices</b>") {
-      paragraph colourPicker("tracks")
-      if (atomicState.trackColour) input(name: "defaultColour", type: "button", title: "Back to the standard blue")
-    }
-    // Each track's settings open right under its own line, where Edit was (2026-12-18: below the whole list they could
-    // be missed, "I click Edit Track 3 and nothing is displayed").
-    tracks.each { n ->
-      section {
-        paragraph statusLine(n)
-        if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
-      }
-      if (n == open) openTrackSections(n)
-    }
-    section {
-      // Under the list, not below the open track (2026-12-18: the owner could not find a way to add a fourth).
-      Integer unfinished = tracks.find { !trackComplete(it) }
-      if (unfinished != null) {
-        paragraph "To add another track, first finish track ${unfinished}: ${whatIsMissing(unfinished)}."
-      } else if (roomForMore()) {
-        input(name: "add", type: "button", title: "Add another track")
-      } else {
-        paragraph "The app holds ${mostInAll()} tracks and sensors in all, and they are all in use."
-      }
-    }
-
-    section {
-      paragraph "Click <b>Save</b> to save and stay here, or <b>Done</b> to save and close. A new track gets its virtual " +
-                "switch, and can run, only after that."
-      // Asked for after a test install left a second set of virtual devices (2026-12-15). Two clicks, as it cannot be undone.
-      if (tracks.any { setting(it, "name") || trackSwitch(it) }) {
-        if (atomicState.confirmRemoveAll) {
-          paragraph "<b>Remove all ${tracks.size()} tracks?</b> Every track is turned off, and its settings and virtual " +
-                    "device are deleted, and its tiles taken off every dashboard. Sensors that control a track will need a " +
-                    "new one. This cannot be undone."
-          input(name: "confirmAllTracks", type: "button", title: "Yes, remove every track")
-          input(name: "keepAllTracks", type: "button", title: "No, keep them")
-        } else {
-          input(name: "removeAllTracks", type: "button", title: "Remove all tracks")
-        }
-      }
-    }
-    }
+    groupRow("tracks", "Tracks & Devices", countOf(plainTracks().size(), "track", "tracks"))
+    if (groupOpen("tracks")) itemRows(false, open)
+    // Accessories (2026-12-22, 2.3.1: "a section after Tracks named Accessories. It works just like tracks with a light
+    // red color"). Each is a track in all but its row, its device list and its tiles' colour.
+    groupRow("accessories", "Accessories", countOf(accessoryList().size(), "accessory", "accessories"))
+    if (groupOpen("accessories")) itemRows(true, open)
 
     List sensorsHere = sensorList()
     groupRow("sensors", "Sensors", sensorsHere.size() == 1 ? "1 sensor" : "${sensorsHere.size()} sensors")
@@ -253,6 +203,83 @@ def mainPage() {
   }
 }
 
+private String countOf(int count, String one, String many) {
+  return count + " " + (count == 1 ? one : many)
+}
+
+// The Tracks & Devices row, or the Accessories row (2026-12-22): the same list, laid out the same way, of its own kind.
+private void itemRows(boolean accessories, int open) {
+  List items = accessories ? accessoryList() : plainTracks()
+  String one = accessories ? "accessory" : "track"
+  String many = accessories ? "accessories" : "tracks"
+  String listName = accessories ? "allAccessoryDevices" : "allDevices"
+  section(accessories ? "<b>Accessory Outlets, Switches, Dimmers and Relays</b>" :
+                        "<b>Outlets, Switches, Motor Controllers, Dimmers and Relays</b>") {
+    // The app cannot turn off a device that is no longer selected, so the lists are locked while one runs.
+    if (items.any { phase(it) == "running" }) {
+      paragraph "In use: ${deviceNames(listed(listName))}. Turn the master switch off to change this list."
+    } else if (accessories) {
+      input(name: listName, type: "capability.switch",
+            title: "Every Outlet, Switch, Dimmer and Relay the Accessories Use",
+            description: "Choose them all here, then give each accessory its own below",
+            multiple: true, required: false, submitOnChange: true)
+    } else {
+      input(name: listName, type: "capability.switch",
+            title: "Every Outlet, Switch, Motor Controller, Dimmer and Relay the Trains Use",
+            description: "Choose them all here, then give each track its own below",
+            multiple: true, required: true, submitOnChange: true)
+    }
+  }
+
+  section(accessories ? "<b>Accessories</b>" : "<b>Tracks & Devices</b>") {
+    paragraph colourPicker(accessories ? "accessories" : "tracks")
+    if (accessories && atomicState.accessoryColour) {
+      input(name: "defaultAccessoryColour", type: "button", title: "Back to the standard light red")
+    }
+    if (!accessories && atomicState.trackColour) input(name: "defaultColour", type: "button", title: "Back to the standard blue")
+    if (!items) paragraph "No ${many} yet."
+  }
+  // Each one's settings open right under its own line, where Edit was (2026-12-18: below the whole list they could
+  // be missed, "I click Edit Track 3 and nothing is displayed").
+  items.each { n ->
+    section {
+      paragraph statusLine(n)
+      if (n != open) input(name: "edit${n}".toString(), type: "button", title: "Edit ${trackName(n)}")
+    }
+    if (n == open) openTrackSections(n)
+  }
+  section {
+    // Under the list, not below the open one (2026-12-18: the owner could not find a way to add a fourth).
+    Integer unfinished = items.find { !trackComplete(it) }
+    if (unfinished != null) {
+      paragraph "To add another ${one}, first finish ${trackName(unfinished)}: ${whatIsMissing(unfinished)}."
+    } else if (roomForMore()) {
+      input(name: accessories ? "aadd" : "add", type: "button", title: "Add another ${one}")
+    } else {
+      paragraph "The app holds ${mostInAll()} tracks, accessories and sensors in all, and they are all in use."
+    }
+  }
+
+  section {
+    paragraph "Click <b>Save</b> to save and stay here, or <b>Done</b> to save and close. A new ${one} gets its virtual " +
+              "switch, and can run, only after that."
+    // Asked for after a test install left a second set of virtual devices (2026-12-15). Two clicks, as it cannot be undone.
+    if (items.any { setting(it, "name") || trackSwitch(it) }) {
+      String asked = accessories ? "removeAllAccessories" : "removeAllTracks"
+      boolean confirming = (accessories ? atomicState.confirmRemoveAllAccessories : atomicState.confirmRemoveAll) == true
+      if (confirming) {
+        paragraph "<b>Remove all ${items.size()} ${many}?</b> Every one is turned off, and its settings and virtual " +
+                  "device are deleted, and its tiles taken off every dashboard. Sensors that control one will need a " +
+                  "new one. This cannot be undone."
+        input(name: accessories ? "confirmAllAccessories" : "confirmAllTracks", type: "button", title: "Yes, remove every ${one}")
+        input(name: accessories ? "keepAllAccessories" : "keepAllTracks", type: "button", title: "No, keep them")
+      } else {
+        input(name: asked, type: "button", title: "Remove all ${many}")
+      }
+    }
+  }
+}
+
 // One row of the page: a button that opens or closes it, ▸ closed and ▾ open, with a word on what is in it.
 private void groupRow(String group, String title, String summary) {
   section {
@@ -322,8 +349,9 @@ private void openTrackSections(int n) {
 }
 
 private void trackSections(int n) {
-  section("<b>Track or Device #${n}</b>") {
-    input(name: key(n, "name"), type: "text", title: "Track name", required: true, submitOnChange: true)
+  section(isAccessory(n) ? "<b>Accessory #${n}</b>" : "<b>Track or Device #${n}</b>") {
+    input(name: key(n, "name"), type: "text", title: isAccessory(n) ? "Accessory name" : "Track name", required: true,
+          submitOnChange: true)
     // Locked during a run, as it decides how the running device is turned off.
     if (phase(n) == "running") {
       paragraph "Control Type: <b>${controlType(n)}</b>. Stop the track to change it."
@@ -340,8 +368,8 @@ private void trackSections(int n) {
     } else if (free) {
       // One device to a track (2026-12-15). A track saved with several keeps them all until one is chosen here.
       input(name: key(n, "devices"), type: "enum",
-            title: (kind + " for this track").toString(),
-            description: "Devices already used by another track are not listed",
+            title: (kind + " for this " + (isAccessory(n) ? "accessory" : "track")).toString(),
+            description: "Devices already used by another track or accessory are not listed",
             options: free, multiple: false, required: true, submitOnChange: true)
       if (deviceIds(n).size() > 1) {
         paragraph "<b>This track has ${deviceIds(n).size()} devices: ${deviceNames(devices(n))}.</b> A track now has " +
@@ -453,6 +481,7 @@ def appButtonHandler(String button) {
   atomicState.buttonAt = now()
   // Any other button calls off a removal of everything that was waiting to be confirmed.
   atomicState.confirmRemoveAll = button == "removeAllTracks"
+  atomicState.confirmRemoveAllAccessories = button == "removeAllAccessories"
   atomicState.confirmEverything = button == "removeEverything"
   if (button != "sremoveAll") atomicState.confirmSensorRemoveAll = false
   if (button.startsWith("group_")) {
@@ -464,14 +493,23 @@ def appButtonHandler(String button) {
     return
   }
   if (button == "confirmAllTracks") {
-    removeAllTracks()
+    removeAllTracks(false)
+    return
+  }
+  if (button == "confirmAllAccessories") {
+    removeAllTracks(true)
     return
   }
   if (button == "confirmEverything") {
     removeEverything()
     return
   }
-  if (button in ["removeAllTracks", "keepAllTracks", "removeEverything", "keepEverything"]) return
+  if (button in ["removeAllTracks", "keepAllTracks", "removeAllAccessories", "keepAllAccessories", "removeEverything",
+                 "keepEverything"]) return
+  if (button == "defaultAccessoryColour") {
+    setTileColour("accessories", null)
+    return
+  }
   if (button == "defaultColour") {
     setTileColour("tracks", null)
     return
@@ -498,8 +536,8 @@ def appButtonHandler(String button) {
     atomicState.savedAt = now()
     return
   }
-  if (button == "add") {
-    addTrack()
+  if (button == "add" || button == "aadd") {
+    addTrack(button == "aadd")
     return
   }
   if (button.startsWith("s") && !button.startsWith("stop")) {
@@ -545,27 +583,51 @@ private List trackList() {
   return (atomicState.tracks ?: [1]).collect { it as Integer }.sort()
 }
 
+// The accessories are tracks, numbered with them, listed here as well (2026-12-22).
+private List accessoryList() {
+  List all = trackList()
+  return (atomicState.accessories ?: []).collect { it as Integer }.findAll { all.contains(it) }.sort()
+}
+
+private boolean isAccessory(int n) {
+  return accessoryList().contains(n)
+}
+
+private List plainTracks() {
+  List accessories = accessoryList()
+  return trackList().findAll { !accessories.contains(it) }
+}
+
 private int openTrack() {
   // Nothing opened or closed yet: show track 1, so a new app starts on its settings.
   int open = atomicState.openTrack == null ? 1 : atomicState.openTrack as Integer
   return trackList().contains(open) ? open : 0
 }
 
-private void addTrack() {
+// An unfinished one of the same kind holds up only its own kind (2026-12-22).
+private void addTrack(boolean accessory) {
   List tracks = trackList()
-  if (!roomForMore() || tracks.any { !trackComplete(it) }) return
+  if (!roomForMore() || (accessory ? accessoryList() : plainTracks()).any { !trackComplete(it) }) return
   // The lowest free number, so one left by a removed track is used again.
   Integer n = (1..mostInAll()).find { !tracks.contains(it) }
   atomicState.tracks = tracks + [n]
+  if (accessory) atomicState.accessories = accessoryList() + [n]
   atomicState.openTrack = n
 }
 
-// Each on its own, so one that fails is still turned off and the rest are removed (2026-12-15).
-private void removeAllTracks() {
-  int count = trackList().size()
-  eachTrack("remove") { n -> removeTrack(n) }
+// Each on its own, so one that fails is still turned off and the rest are removed (2026-12-15). The tracks or the
+// accessories (2026-12-22), never both.
+private void removeAllTracks(boolean accessories) {
+  List items = accessories ? accessoryList() : plainTracks()
+  items.each { n ->
+    try {
+      removeTrack(n)
+    } catch (Exception e) {
+      log.error "Could not remove ${trackName(n)}: ${e.message}"
+    }
+  }
   atomicState.confirmRemove = 0
-  log.info "All ${count} tracks removed"
+  log.info "All ${items.size()} ${accessories ? 'accessories' : 'tracks'} removed"
 }
 
 private void removeAllSensors() {
@@ -584,7 +646,8 @@ private void removeAllSensors() {
 // The tracks go first, so every one is off before anything else is touched. Then whatever virtual device is left: the
 // master, and any a failed removal or an earlier version left behind (2026-12-15).
 private void removeEverything() {
-  removeAllTracks()
+  removeAllTracks(false)
+  removeAllTracks(true)
   removeAllSensors()
   List left = getChildDevices()
   queueTileRemoval(left.collect { it.id.toString() })
@@ -625,6 +688,7 @@ private void removeTrack(int n) {
    "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom", "stoppedBy", "sensorFromDevice"].each { save(n, it, null) }
 
   List left = trackList().findAll { it != n }
+  atomicState.accessories = accessoryList().findAll { it != n }
   atomicState.tracks = left ?: [1]
   atomicState.openTrack = left ? 0 : 1
   log.info "${name}: removed"
@@ -654,7 +718,9 @@ private String whatIsMissing(int n) {
 private Map freeDevices(int n) {
   List others = trackList().findAll { it != n }
   List whites = trackList().collect { whiteId(it) }.findAll { it }
-  return allDevices().findAll { device ->
+  // A track is offered the tracks' list, an accessory the accessories' (2026-12-22).
+  List pool = listed(isAccessory(n) ? "allAccessoryDevices" : "allDevices").collect { it.id.toString() }
+  return allDevices().findAll { pool.contains(it.id.toString()) }.findAll { device ->
     List users = others.findAll { deviceIds(it).contains(device.id.toString()) }
     whites.contains(device.id.toString()) ? false : !users || (hasChannels(device) && users.every { channel(it) != "All" } && users.size() < channelNames().size())
   }.collectEntries { [(it.id.toString()): it.displayName] }
@@ -1604,7 +1670,7 @@ private String tileFrame(int n) {
   // The version changes with what there is to show. That changes the attribute, and the dashboard reloads the tile.
   Map next = nextChange(n)
   String version = (phase(n) + masterIsOn() + next?.at + next?.to + stoppedByName(n) + offRed() + appVersion() +
-                    trackSwitch(n)?.displayName + trackBlue()).hashCode().toString()
+                    trackSwitch(n)?.displayName + tileColour(n)).hashCode().toString()
   // Over the whole tile, as a sensor's is, so its blue fills it (2026-12-17: the dashboard's CSS alone left it grey).
   return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/track/" + n +
          "?access_token=" + token + "&amp;v=" + version +
@@ -1654,7 +1720,7 @@ def tileTurn() {
 def tilePage() {
   Integer n = requestedTrack()
   if (n == null) return render(status: 404, contentType: "text/plain", data: "No such track")
-  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", trackBlue()))
+  return render(status: 200, contentType: "text/html", data: tileHtml().replace("TRACK_STATE", tileJson(n)).replace("OFF_RED", offRed()).replace("TRACK_BLUE", tileColour(n)))
 }
 
 // --- The master's tile (2026-12-21) -------------------------------------------------------------------------------
@@ -2160,6 +2226,16 @@ private String trackBlue() {
   return chosen ?: "#4a90d9"
 }
 
+// An accessory's tiles are light red (2026-12-22, the owner's choice), or the colour chosen at the top of its row.
+private String accessoryColour() {
+  String chosen = atomicState.accessoryColour
+  return chosen ?: "#f08080"
+}
+
+private String tileColour(int n) {
+  return isAccessory(n) ? accessoryColour() : trackBlue()
+}
+
 // Hubitat has no colour input, so this is the browser's own picker. It cannot write a setting: it sends the colour to the
 // app at once, and the tiles change with it. Only the app's own countdown and sensor tiles take it (2026-12-18).
 // One for the tracks and one for the sensors (2026-12-17).
@@ -2167,11 +2243,13 @@ private String colourPicker(String kind) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code to choose the tiles' background colour."
   boolean sensors = kind == "sensors"
+  boolean accessories = kind == "accessories"
   String url = "/apps/api/" + app.id + "/colour?access_token=" + token + "&amp;kind=" + kind
-  String note = sensors ? "mtcSensorColourNote" : "mtcColourNote"
+  String note = sensors ? "mtcSensorColourNote" : (accessories ? "mtcAccessoryColourNote" : "mtcColourNote")
   return "<label style='display:flex;align-items:center;gap:10px'>" +
-         (sensors ? "Background for Sensor Tiles, dark green while triggered " : "Background for Tracks and Devices Tiles ") +
-         "<input type='color' value='" + (sensors ? sensorColour() : trackBlue()) +
+         (sensors ? "Background for Sensor Tiles, dark green while triggered " :
+                    (accessories ? "Background for Accessory Tiles " : "Background for Tracks and Devices Tiles ")) +
+         "<input type='color' value='" + (sensors ? sensorColour() : (accessories ? accessoryColour() : trackBlue())) +
          "' style='width:60px;height:32px;border:none;padding:0;cursor:pointer' " +
          "onchange=\"var note = document.getElementById('" + note + "'); note.textContent = 'Saving...'; " +
          "fetch('" + url + "&amp;c=' + encodeURIComponent(this.value), {method: 'POST'}).then(function (r) { " +
@@ -2190,7 +2268,7 @@ private String sensorColour() {
 def tileColourChosen() {
   String colour = params.c
   if (!(colour ==~ /#[0-9a-fA-F]{6}/)) return render(status: 400, contentType: "text/plain", data: "Not a colour")
-  setTileColour(params.kind == "sensors" ? "sensors" : "tracks", colour.toLowerCase())
+  setTileColour(params.kind in ["sensors", "accessories"] ? params.kind as String : "tracks", colour.toLowerCase())
   return render(status: 200, contentType: "text/plain", data: "Saved")
 }
 
@@ -2198,6 +2276,9 @@ private void setTileColour(String kind, String colour) {
   if (kind == "sensors") {
     atomicState.sensorColour = colour
     log.info "Sensor tiles' background colour is now ${sensorColour()}"
+  } else if (kind == "accessories") {
+    atomicState.accessoryColour = colour
+    log.info "Accessory tiles' background colour is now ${accessoryColour()}"
   } else {
     atomicState.trackColour = colour
     log.info "Track tiles' background colour is now ${trackBlue()}"
@@ -2811,7 +2892,7 @@ private void save(int n, String name, value) {
 }
 
 private String trackName(int n) {
-  return setting(n, "name") ?: "Track " + n
+  return setting(n, "name") ?: (isAccessory(n) ? "Accessory " : "Track ") + n
 }
 
 // State, On unless the owner chose Off (2026-12-18: "A device needs to start with an off or on state"). Off, the track
@@ -2834,8 +2915,13 @@ private boolean hasSchedule(int n) {
 // A device removed from the hub is a normal thing to find here, not an error. The app's own virtual switches are left
 // out: a track that controlled a track's switch would be turning itself on and off.
 private List allDevices() {
+  return (listed("allDevices") + listed("allAccessoryDevices")).unique { it.id.toString() }
+}
+
+// One of the two lists at the top of their rows: the tracks' (2026-12-14) and the accessories' (2026-12-22).
+private List listed(String name) {
   List own = getChildDevices().collect { it.id.toString() }
-  return (settings.allDevices ?: []).findAll { it != null && !own.contains(it.id.toString()) }
+  return (settings[name] ?: []).findAll { it != null && !own.contains(it.id.toString()) }
 }
 
 // The track's setting holds ids; the devices themselves come from the list at the top of the page.
