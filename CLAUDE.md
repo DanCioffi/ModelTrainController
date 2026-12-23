@@ -14,7 +14,8 @@ driver has its own in its header: the track driver began at 1.4, the contact sen
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
-minor number to go up instead, the last part starts again at 0: 2.1.9 became 2.2.0. Once per request, not per edit,
+minor number to go up instead, the last part starts again at 0: 2.1.9 became 2.2.0; or where they name it, as with
+2.2.73 becoming 2.3.1 (2026-12-22). Once per request, not per edit,
 and only for a file that changed.
 
 `ModelTrainControllerTrackDriver.groovy` is the driver behind every track's virtual device, and
@@ -37,9 +38,17 @@ TrainOperations, the app's first name.
 
 `ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to 200 tracks and sensors combined, fixed in `mostInAll()` (2026-12-15; the page no longer sets a maximum). It
-starts with track 1 and offers the next only when the last is complete. The page is four rows (2026-12-18), each a button that opens
-or closes it (`groupRow`, `atomicState.openGroups`): Master Switch, Tracks & Devices, Sensors and Everything Else, with
-Tracks & Devices the only one open when the app is opened. It was first a parent with a
+starts with track 1 and offers the next only when the last is complete. The page is five rows (four from 2026-12-18), each a button that opens
+or closes it (`groupRow`, `atomicState.openGroups`): Master Switch, Tracks & Devices, Accessories, Sensors and Everything
+Else, with Tracks & Devices the only one open when the app is opened.
+
+**Accessories** (2026-12-22, 2.3.1: "It works just like tracks with a light red color") are tracks: numbered with them in
+`atomicState.tracks`, with every track setting and behaviour, and listed as well in `atomicState.accessories`
+(`accessoryList()`, `isAccessory()`, `plainTracks()`). Only the page tells them apart: their own row (`itemRows(true, …)`,
+the same code as the tracks' row), their own device list `allAccessoryDevices` (`allDevices()` is both lists; `freeDevices`
+offers each kind only its own list, `listed()`), Add another accessory, Remove all accessories, the default name
+"Accessory n", and tiles in `accessoryColour()`, light red #f08080 unless chosen by the row's own colour picker
+(`tileColour(n)`). Sensors may control them, as they are in the tracks' list. It was first a parent with a
 child app per track; the owner asked for a single app the same day, so do not split it again.
 
 ## What it does
