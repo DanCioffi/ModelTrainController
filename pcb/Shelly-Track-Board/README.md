@@ -9,10 +9,11 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 | `Shelly-Track-Board.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | The KiCad project. Open the `.kicad_pro`. |
 | `Shelly-Track-Board-Gerbers.zip` | What a board maker needs: copper, mask, silkscreen, outline and drill files. |
 | `gerbers/` | The same files, unzipped. |
-| `Shelly-Track-Board-BOM.csv` | Parts list, exported from the schematic (board parts only). |
+| `Shelly-Track-Board-BOM.csv` | Parts list: the schematic's parts, then the mounting hardware. |
 | `documents/Shelly-RGBWW-Track-Board-Parts-and-Notes.docx`, `.pdf` | The full parts list, mounting hardware included, with all these notes. |
 | `Shelly-Track-Board-Schematic.pdf`, `-Top.pdf`, `-Bottom.pdf` | Printable schematic and copper layers. |
 | `tools/make_board.py` | Makes the schematic and board. Run it with KiCad's Python, then refill zones and export. |
+| `tools/make_bom.py` | Makes the BOM CSV: exports the schematic's parts and adds the standoffs and screws. |
 
 ## Ordering the board
 

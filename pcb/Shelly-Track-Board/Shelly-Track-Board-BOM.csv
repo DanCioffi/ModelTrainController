@@ -12,3 +12,5 @@
 "J8","TRACK 5","Phoenix Contact","1715721","TerminalBlock_Phoenix:TerminalBlock_Phoenix_MKDS-1,5-2-5.08_1x02_P5.08mm_Horizontal","1"
 "LED1-LED5","GREEN","Kingbright","WP7113GD","LED_THT:LED_D5.0mm","5"
 "R1-R5","3.3k","Yageo","CFR-25JB-52-3K3","Resistor_THT:R_Axial_DIN0207_L6.3mm_D2.5mm_P10.16mm_Horizontal","5"
+"H1-H4","M3 x 10mm standoff, F-F, aluminum","Keystone","24433","","4"
+"H1-H4","M3 x 6mm pan head screw, stainless","McMaster-Carr","92000A116","","8"
