@@ -36,6 +36,9 @@ number setting, worked over the local network by Shelly's Gen2 RPC (`/rpc/Light.
 the owner's choice). A child shows only what `Shelly.GetStatus` reports, read after each command and every few seconds.
 Configure writes into each output an off after Safety off hours (`auto_off`, 12 by default, to match the app's longest-run
 limit) and `initial_state` off, so the Shelly stops a train without the hub. The Shelly's authentication must be off.
+The board between the Shelly and five tracks (fuse, flyback diode and LED per track) is the KiCad 10 project in
+`pcb/Shelly-Track-Board` (2026-12-28), Gerbers included. Its `tools/make_board.py` makes the schematic and board:
+change the layout there and run it again rather than editing the board by hand.
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.

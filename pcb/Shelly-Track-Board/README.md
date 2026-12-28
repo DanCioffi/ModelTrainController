@@ -1,0 +1,35 @@
+# Shelly Pro RGBWW PM track board
+
+A KiCad 10 project for the board between a Shelly Pro RGBWW PM (Lights x5 profile) and five tracks. The
+Shelly switches each track's center rail to ground with PWM; the outer rails sit at the supply's +. Each
+track has a fuse, a flyback diode across the motor, and a green LED that is lit while the track has power.
+
+| File | What it is |
+|---|---|
+| `Shelly-Track-Board.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | The KiCad project. Open the `.kicad_pro`. |
+| `Shelly-Track-Board-Gerbers.zip` | What a board maker needs: copper, mask, silkscreen, outline and drill files. |
+| `gerbers/` | The same files, unzipped. |
+| `Shelly-Track-Board-BOM.csv` | Parts list, exported from the schematic. |
+| `Shelly-Track-Board-Schematic.pdf`, `-Top.pdf`, `-Bottom.pdf` | Printable schematic and copper layers. |
+| `tools/make_board.py` | Makes the schematic and board. Run it with KiCad's Python, then refill zones and export. |
+
+## Ordering the board
+
+- 172 x 100 mm, 2 layers, 1.6 mm FR4, **2 oz copper** (say so on the order: the Gerbers don't carry it), HASL, any colour.
+- Upload `Shelly-Track-Board-Gerbers.zip`.
+- The fuse holders' datasheet lists mounting for 1.5 mm and 2.5 mm boards. A standard 1.6 mm board should be
+  the 1.5 mm case, but check one holder's locking peg in the first board before soldering all six.
+
+## Wiring
+
+- **J1 PSU IN** (bottom left): `-` and `+` of the motor supply, 12 to 24 V DC, about 10 A for four trains.
+- **J2 SHELLY** (bottom left): `+` and `GND` to the Shelly's `+` and `⊥` terminals.
+- **J3 SHELLY OUTPUTS** (bottom middle): O1 to O5 to the Shelly's O1 to O5.
+- **J4 to J8, TRACK 1 to 5** (top): `+` to the outer rails, `C` to the center rail.
+
+All the trains' current comes back through J2's GND and J1's `-`, so keep those two wires short.
+
+## Checks (2026-12-28)
+
+ERC: 0 errors, 0 warnings. DRC: 0 violations, 0 unconnected pads, 0 schematic parity issues. The wire openings
+of every terminal block face the nearest board edge (checked in KiCad's 3D view).
