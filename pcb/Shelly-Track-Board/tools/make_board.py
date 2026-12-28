@@ -43,7 +43,9 @@ for n in range(1, 6):
      {"1": "O%d" % n, "2": "CTR%d" % n}),
     ("D%d" % n, "Device:D_Schottky", "SB540", FP_D, "Vishay", "SB540-E3/54", {"1": "V+", "2": "CTR%d" % n}),
     ("R%d" % n, "Device:R", "3.3k", FP_R, "Yageo", "CFR-25JB-52-3K3", {"1": "V+", "2": "LED%d" % n}),
-    ("LED%d" % n, "Device:LED", "GREEN", FP_LED, "Kingbright", "WP7113GD", {"1": "CTR%d" % n, "2": "LED%d" % n}),
+    # The owner's LED kit (2026-12-28): 3.0-3.2 V green, 20 mA most. Through 3.3k from 12-24 V it runs
+    # 2.7-6.4 mA. It was a Kingbright WP7113GD.
+    ("LED%d" % n, "Device:LED", "GREEN", FP_LED, "Generic (LED kit)", "5mm green 3.0-3.2V 20mA", {"1": "CTR%d" % n, "2": "LED%d" % n}),
   ]
 for n in range(1, 5):
   parts.append(("H%d" % n, "Mechanical:MountingHole", "M3", FP_HOLE, "", "", {}))

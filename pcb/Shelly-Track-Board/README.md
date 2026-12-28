@@ -11,8 +11,10 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 | `gerbers/` | The same files, unzipped. |
 | `Shelly-Track-Board-BOM.csv` | Parts list: the schematic's parts, then the mounting hardware. |
 | `documents/Shelly-RGBWW-Track-Board-Parts-and-Notes.docx`, `.pdf` | The full parts list, mounting hardware included, with all these notes. |
+| `documents/Shelly-RGBWW-Track-Board-Drilling-Template.pdf` | Full-size template for drilling the four mounting holes. |
 | `Shelly-Track-Board-Schematic.pdf`, `-Top.pdf`, `-Bottom.pdf` | Printable schematic and copper layers. |
 | `tools/make_board.py` | Makes the schematic and board. Run it with KiCad's Python, then refill zones and export. |
+| `tools/make_drill_template.py` | Makes the drilling template from the board's hole positions. Run it with KiCad's Python. |
 | `tools/make_bom.py` | Makes the BOM CSV: exports the schematic's parts and adds the standoffs and screws. |
 
 ## Ordering the board
@@ -39,7 +41,8 @@ Prices are approximate, as of 2026-12-28; check each maker's quote.
 ## Mounting
 
 The four 3.2 mm holes take four M3 female-female hex standoffs, 10 mm aluminum (Keystone 24433), with eight
-M3 x 6 mm pan head screws (McMaster-Carr 92000A116), one above and one below each standoff.
+M3 x 6 mm pan head screws (McMaster-Carr 92000A116), one above and one below each standoff. `documents/Shelly-RGBWW-Track-Board-Drilling-Template.pdf`
+marks the holes at full size.
 
 ## Wiring
 
