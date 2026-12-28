@@ -22,6 +22,20 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 - The fuse holders' datasheet lists mounting for 1.5 mm and 2.5 mm boards. A standard 1.6 mm board should be
   the 1.5 mm case, but check one holder's locking peg in the first board before soldering all six.
 
+### Board makers
+
+JLCPCB or PCBWay will usually cost least. Compare full prices, with shipping and import duty: from China they
+can cost more than the boards.
+
+| Maker | Country | Notes |
+|---|---|---|
+| [JLCPCB](https://jlcpcb.com) | China | Usually the cheapest. Its lowest intro price covers boards up to 100 x 100 mm only, and 2 oz copper costs extra. |
+| [PCBWay](https://www.pcbway.com) | China | Prices close to JLCPCB. A good choice for 2 oz copper. |
+| [OSH Park](https://oshpark.com) | US | About $5 per square inch for three boards: about $130 for three of this board. No import paperwork. Check that 2 oz copper at 1.6 mm is offered. |
+| [Aisler](https://aisler.net) | Germany | Mid-priced, quick to Europe. |
+
+Prices are approximate, as of 2026-12-28; check each maker's quote.
+
 ## Mounting
 
 The four 3.2 mm holes take four M3 female-female hex standoffs, 10 mm aluminum (Keystone 24433), with eight
