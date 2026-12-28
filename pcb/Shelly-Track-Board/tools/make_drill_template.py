@@ -5,13 +5,14 @@
 # Written 2026-12-28 at the owner's request. Edge prints the page, as nothing else here makes a PDF at
 # true size; the 100 mm bar on the page is there to check the printer did not scale it.
 
-import os, subprocess, tempfile
+import os, subprocess, tempfile, time
 import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.dirname(HERE)
 REPO = os.path.dirname(os.path.dirname(OUT))
 PDF = os.path.join(REPO, "documents", "Shelly-RGBWW-Track-Board-Drilling-Template.pdf")
+PNG = PDF[:-4] + ".png"
 EDGE = [p for p in (os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"),
                     os.path.expandvars(r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"))
         if os.path.exists(p)][0]
@@ -94,4 +95,16 @@ open(page, "w", encoding="utf-8").write(html)
 subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--no-pdf-header-footer", "--no-first-run",
                 "--user-data-dir=" + os.path.join(tmp, "profile"),
                 "--print-to-pdf=" + PDF, "file:///" + page.replace("\\", "/")], check=True)
-print("wrote", PDF, holes)
+if os.path.exists(PNG):
+  os.remove(PNG)
+# A picture of the same page for the parts-and-notes document (2026-12-28). It is not to scale: drill from the PDF.
+subprocess.run([EDGE, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run",
+                "--user-data-dir=" + os.path.join(tmp, "profile2"), "--force-device-scale-factor=2",
+                "--window-size=1056,816", "--screenshot=" + PNG, "file:///" + page.replace("\\", "/")], check=True)
+# Edge can return before the picture is on disk.
+for i in range(30):
+  if os.path.exists(PNG) and os.path.getsize(PNG) > 0:
+    break
+  time.sleep(0.5)
+assert os.path.exists(PNG), PNG
+print("wrote", PDF, PNG, holes)
