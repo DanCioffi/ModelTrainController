@@ -62,6 +62,28 @@ Printed on the board beside each fuse and in the lower right corner.
 - **F6** (main): 15 A ATO blade, Littelfuse 0287015.PXCN, and no larger: the Shelly is rated 16 A in all.
 - Off the board, the mains hot line to the power supply takes a 3 to 5 A time-delay 10 x 38 mm fuse.
 
+## Track current and the Motor Control tiles
+
+The Shelly measures each output's current, so no ammeter is needed per track. The Shelly RGBWW driver (1.2) shows it in two places:
+
+- **The Shelly's own device:** `current1` to `current5` in amps, `trackCurrents` (one line naming each track),
+  the total as `amperage`, and the supply `voltage`.
+- **Each Motor Control - Track n device:** its own output's current as `amperage`. These devices run on the
+  Model Train Controller Channel driver, which Hubitat Package Manager installs with the app.
+
+The app (2.3.2) puts a Motor Control tile for each of these devices on the dashboards. It is two tiles high
+and shows the output's switch, a level slider, and its current in amps, updated every 5 seconds. It works the
+device directly, as a Dimmer tile does: on starts the track's run, and off or 0 stops it.
+
+To set it up after updating:
+
+1. On the Shelly's device page, press **Recreate Channels**. This remakes the five output devices on the new driver.
+2. In the app, give each track its new output device again.
+3. Press **Done**. The app adds the new tiles below everything already on each dashboard.
+
+The app never removes a tile, so delete any old Dimmer tiles for these devices by hand. Use the current readings
+to choose a track's fuse: a train that draws close to 3 A while running normally needs the 5 A fuse.
+
 ## Checks (2026-12-28)
 
 ERC: 0 errors, 0 warnings. DRC: 0 violations, 0 unconnected pads, 0 schematic parity issues. The wire openings
