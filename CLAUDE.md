@@ -10,7 +10,7 @@ turned on or off by hand, levels, and the off when the master is turned off. Upd
 
 The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
 driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0, the ZEN56 driver at
-1.0.
+1.0, the Shelly RGBWW driver at 1.0.
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
@@ -30,6 +30,12 @@ Every change sends all four colour components at once from the levels it keeps (
 99 while any is on and 0 with none; a child shows only what the ZEN56 reports back. It needs the ZEN56's parameter 16
 at 1 and never sends it; parameter 17 (animations) is always sent as 0. With it, the app needs no Color channel: each
 child is an ordinary dimmer.
+`ModelTrainControllerShellyRGBWWDriver.groovy` (2026-12-28, optional in the manifest) does the same for a Shelly Pro RGBWW PM
+in its Lights x5 profile (`light`): five Generic Component Dimmer children, "Motor Control - Track n" from the First track
+number setting, worked over the local network by Shelly's Gen2 RPC (`/rpc/Light.Set` and so on; no cloud, and no Matter by
+the owner's choice). A child shows only what `Shelly.GetStatus` reports, read after each command and every few seconds.
+Configure writes into each output an off after Safety off hours (`auto_off`, 12 by default, to match the app's longest-run
+limit) and `initial_state` off, so the Shelly stops a train without the hub. The Shelly's authentication must be off.
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
@@ -251,7 +257,7 @@ Apps Code editor, save, then watch Logs while the schedule fires. When a change 
 shorten the interval temporarily rather than waiting for 7:00 pm.
 
 It is published through Hubitat Package Manager (2026-12-15): `packageManifest.json` beside the app points at
-the raw GitHub URLs of the app and both drivers, and the app's `definition()` has a matching `importUrl`. Keep the
+the raw GitHub URLs of the app and its drivers, and the app's `definition()` has a matching `importUrl`. Keep the
 manifest up to date with every change: its `version` is the app's, `dateReleased` the day, and `releaseNotes` says
 what changed, so HPM offers the update. Its `id` values must never change, or HPM sees a different package.
 
