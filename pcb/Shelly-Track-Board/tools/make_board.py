@@ -29,8 +29,8 @@ FP_HOLE = ("MountingHole", "MountingHole_3.2mm_M3")
 
 # Each part: ref, symbol, value, footprint, manufacturer, part number, {pin: net}
 parts = [
-  ("J1", "Connector:Screw_Terminal_01x02", "PSU IN", FP_TB2, "Phoenix Contact", "1715721", {"1": "GND", "2": "VIN+"}),
-  ("J2", "Connector:Screw_Terminal_01x02", "SHELLY PWR", FP_TB2, "Phoenix Contact", "1715721", {"1": "V+", "2": "GND"}),
+  ("J1", "Connector:Screw_Terminal_01x02", "PSU IN", FP_TB2, "Phoenix Contact", "1715721", {"1": "VIN+", "2": "GND"}),
+  ("J2", "Connector:Screw_Terminal_01x02", "SHELLY PWR", FP_TB2, "Phoenix Contact", "1715721", {"1": "GND", "2": "V+"}),
   ("J3", "Connector:Screw_Terminal_01x05", "SHELLY O1-O5", FP_TB5, "Phoenix Contact", "1715750",
    {"1": "O1", "2": "O2", "3": "O3", "4": "O4", "5": "O5"}),
   ("F6", "Device:Fuse", "15A ATO", FP_FUSE, "Littelfuse", "178.6165.0002 + 0287015.PXCN", {"1": "VIN+", "2": "V+"}),
@@ -267,11 +267,15 @@ for a, b in zip(outline, outline[1:]):
 
 # The terminals' wire openings face +y at no turn (seen in a 3D render, 2026-12-28): the lower row
 # is not turned and the upper row is turned 180, so every opening faces the nearer edge.
-# Power corner: J2 (Shelly +, GND) and J1 (PSU GND, +) on the lower edge, F6 above J1's +.
-place("J2", 5, 93, 0)
+# Power corner: J1 (PSU +, GND) on the lower edge, F6 above J1's +. J2, the Shelly's own power,
+# sits just left of J3 with the Shelly's outputs, so the Shelly's wires are all in one place (the
+# owner's request, 2026-12-28; it was beside J1). J1's GND faces J2's GND, and the trains' return
+# runs straight along the lower edge between them on both layers.
+J2X = 83.0
 place("J1", 17, 93, 0)
-place("F6", 19.58, 66, 90)
-assert pads("J2", "1") == [(5.0, 93.0)] and pads("J1", "2") == [(22.08, 93.0)], (pads("J2", "1"), pads("J1", "2"))
+place("J2", J2X, 93, 0)
+place("F6", 14.5, 66, 90)
+assert pads("J1", "1") == [(17.0, 93.0)] and pads("J2", "1") == [(J2X, 93.0)], (pads("J1", "1"), pads("J2", "1"))
 f6in = pads("F6", "1")
 f6out = pads("F6", "2")
 if f6in[0][1] < f6out[0][1]:       # the turn put the supply end on top: turn the other way
@@ -279,16 +283,15 @@ if f6in[0][1] < f6out[0][1]:       # the turn put the supply end on top: turn th
   f6in, f6out = pads("F6", "1"), pads("F6", "2")
 FUSE_ROT = fps["F6"].GetOrientationDegrees()
 print("F6 in", f6in, "out", f6out)
+assert any(abs(p[0] - 17.0) < 0.01 for p in f6in), f6in
 
-# Supply: J1 + up to F6 on the bottom; GND J1 to J2 on both layers (all the trains' return).
+# Supply: J1 + up to F6 on both layers; GND J1 to J2 on both layers (all the trains' return).
+# J2's + takes V+ from the top layer's plane.
 for layer in (pcbnew.B_Cu, pcbnew.F_Cu):
-  track([(22.08, 93), (22.08, max(p[1] for p in f6in))], "VIN+", 4.0, layer)
+  track([(17.0, 93), (17.0, max(p[1] for p in f6in))], "VIN+", 4.0, layer)
+  track([(22.08, 93), (J2X, 93)], "GND", 4.0, layer)
 tie_fuse("F6", "1", "VIN+")
 tie_fuse("F6", "2", "V+")
-track([(10.08, 93), (17, 93)], "GND", 4.0)
-track([(10.08, 93), (17, 93)], "GND", 4.0, pcbnew.F_Cu)
-# Shelly + from the V+ plane down to J2, on top, so it does not lean on the plane's shape alone.
-track([(5.0, 93), (5.0, 70), (min(p[0] for p in f6out), min(p[1] for p in f6out))], "V+", 2.0, pcbnew.F_Cu)
 
 # Tracks: one column each. The center rail runs straight down x = xc + 16.5 on the bottom layer
 # from the terminal past the diode's anode to the fuse.
@@ -339,14 +342,28 @@ place("H3", 167, 92)
 place("H4", 6, 40)
 
 silk("PSU", 19.54, 84.6, 1.3)
-silk("-", 17, 82.2, 1.5)
-silk("+", 22.08, 82.2, 1.5)
-silk("SHELLY", 7.54, 84.6, 1.3)
-silk("+", 5, 82.2, 1.5)
-silk("GND", 10.08, 82.2, 1.0)
+silk("+", 17, 82.2, 1.5)
+silk("-", 22.08, 82.2, 1.5)
+silk("SHELLY PWR", J2X + 2.54, 84.6, 1.3)
+silk("GND", J2X, 82.2, 1.0)
+silk("+", J2X + 5.08, 82.2, 1.5)
 silk("SHELLY OUTPUTS", 106.5, 81.9, 1.3)
 silk("MODEL TRAIN CONTROLLER - SHELLY PRO RGBWW TRACK BOARD 1.0", 100, 43.5, 1.5)
 silk("2 OZ CU  1.6 MM FR4", 100, 46.5, 1.0)
+# Fuse ratings (the owner's request, 2026-12-28): beside each fuse, and in full in the free corner
+# right of J3. The track limit is the Shelly's 6 A an output; the main is its 16 A in all.
+silk("FUSE RATINGS (ATO BLADE)", 142, 87.0, 1.2)
+silk("F1-F5 TRACKS: 3A, 5A MAX", 142, 89.6, 1.2)
+silk("F6 MAIN: 15A MAX", 142, 92.2, 1.2)
+def right_of(ref):
+  # Board-local x just right of a footprint's body, and the middle of its height, for a turned note.
+  # The left is taken by the reference.
+  bb = fps[ref].GetBoundingBox(False)
+  return (round(pcbnew.ToMM(bb.GetRight()) - OX + 1.4, 2),
+          round((pcbnew.ToMM(bb.GetTop()) + pcbnew.ToMM(bb.GetBottom())) / 2 - OY, 2))
+silk("15A MAX", *right_of("F6"), 1.2, 90)
+for n in range(1, 6):
+  silk("3A (5A MAX)", *right_of("F%d" % n), 1.2, 90)
 
 # The V+ plane: the whole top layer. Pads of other nets keep their clearance automatically;
 # V+ pads join it solidly, as they carry the trains' current.

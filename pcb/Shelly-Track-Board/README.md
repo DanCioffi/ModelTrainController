@@ -22,12 +22,21 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 
 ## Wiring
 
-- **J1 PSU IN** (bottom left): `-` and `+` of the motor supply, 12 to 24 V DC, about 10 A for four trains.
-- **J2 SHELLY** (bottom left): `+` and `GND` to the Shelly's `+` and `⊥` terminals.
+- **J1 PSU IN** (bottom left): `+` and `-` of the motor supply, 12 to 24 V DC, about 10 A for four trains.
+- **J2 SHELLY PWR** (bottom middle, beside J3): `GND` and `+` to the Shelly's `⊥` and `+` terminals.
 - **J3 SHELLY OUTPUTS** (bottom middle): O1 to O5 to the Shelly's O1 to O5.
 - **J4 to J8, TRACK 1 to 5** (top): `+` to the outer rails, `C` to the center rail.
 
 All the trains' current comes back through J2's GND and J1's `-`, so keep those two wires short.
+
+## Fuse ratings
+
+Printed on the board beside each fuse and in the lower right corner.
+
+- **F1 to F5** (one per track): 3 A ATO blade, Littelfuse 0287003.PXCN. Never above 5 A (0287005.PXCN): each
+  Shelly output is rated 6 A.
+- **F6** (main): 15 A ATO blade, Littelfuse 0287015.PXCN, and no larger: the Shelly is rated 16 A in all.
+- Off the board, the mains hot line to the power supply takes a 3 to 5 A time-delay 10 x 38 mm fuse.
 
 ## Checks (2026-12-28)
 
