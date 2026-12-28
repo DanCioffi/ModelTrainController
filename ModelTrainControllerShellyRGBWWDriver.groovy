@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.0. It has its own number, apart from the app's.
+ * Version 1.1. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -16,6 +16,11 @@
  * Shelly itself, so a train stops even when the hub or the network does not: that off does not depend on the hub's.
  * After a power cut every output starts off (initial_state "off").
  *
+ * Each output's current, as the Shelly measures it, is shown on this device (1.1, 2026-12-28, the owner's request "add
+ * the track current to the Shelly driver"): Current 1 to Current 5 in amps, Track Currents naming each track, and the
+ * total as amperage. They are on this device rather than the track dimmers, as a Generic Component Dimmer has no
+ * attribute for them.
+ *
  * Not yet run on a Shelly (2026-12-28). Before any train goes on, check each output with a meter. The Shelly's own
  * password (authentication) must be off: this driver does not sign in.
  */
@@ -28,11 +33,19 @@ metadata {
     capability "Switch"
     capability "SwitchLevel"
     capability "PowerMeter"
+    capability "CurrentMeter"
+    capability "VoltageMeasurement"
     capability "Refresh"
     capability "Configuration"
 
     attribute "healthStatus", "enum", ["online", "offline", "unknown"]
     attribute "profile", "string"
+    attribute "current1", "number"
+    attribute "current2", "number"
+    attribute "current3", "number"
+    attribute "current4", "number"
+    attribute "current5", "number"
+    attribute "trackCurrents", "string"
 
     command "allChannelsOff"
     command "recreateChannels"
@@ -70,8 +83,11 @@ private String childDni(int ch) {
 
 // Named as the ZEN56 driver's are (the owner's pattern, 2026-12-20), numbered on from First track number.
 private String channelLabel(int ch) {
-  int first = (settings.firstTrack ?: 1) as Integer
-  return "Motor Control - Track " + (first + ch)
+  return "Motor Control - Track " + trackNumber(ch)
+}
+
+private int trackNumber(int ch) {
+  return ((settings.firstTrack ?: 1) as Integer) + ch
 }
 
 // A label this driver gave is brought up to date when First track number changes. One the owner typed is kept.
@@ -384,6 +400,9 @@ void statusReply(resp, Map data) {
   boolean anyOn = false
   int top = 0
   BigDecimal power = 0
+  BigDecimal amps = 0
+  BigDecimal volts = null
+  List perTrack = []
   boolean anyMissing = false
   channelIds().each { ch ->
     def light = status["light:" + ch]
@@ -398,6 +417,13 @@ void statusReply(resp, Map data) {
       if (level > top) top = level
     }
     if (light.apower != null) power += (light.apower as BigDecimal)
+    if (light.current != null) {
+      BigDecimal a = (light.current as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP)
+      amps += a
+      sendEvent(name: "current" + (ch + 1), value: a, unit: "A")
+      perTrack << "Track ${trackNumber(ch)}: ${a} A"
+    }
+    if (volts == null && light.voltage != null) volts = (light.voltage as BigDecimal).setScale(1, java.math.RoundingMode.HALF_UP)
     showChannel(ch, on, level)
     noteErrors(ch, light.errors ?: [])
   }
@@ -410,6 +436,12 @@ void statusReply(resp, Map data) {
   sendEvent(name: "switch", value: anyOn ? "on" : "off")
   if (anyOn) sendEvent(name: "level", value: top, unit: "%")
   sendEvent(name: "power", value: power.setScale(1, java.math.RoundingMode.HALF_UP), unit: "W")
+  // Current and voltage are reported only "if applicable" by Shelly's API, so each is sent only when it came back.
+  if (perTrack) {
+    sendEvent(name: "amperage", value: amps.setScale(2, java.math.RoundingMode.HALF_UP), unit: "A")
+    sendEvent(name: "trackCurrents", value: perTrack.join(", "))
+  }
+  if (volts != null) sendEvent(name: "voltage", value: volts, unit: "V")
 }
 
 private void showChannel(int ch, boolean on, int level) {
