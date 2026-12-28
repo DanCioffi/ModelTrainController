@@ -9,7 +9,8 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 | `Shelly-Track-Board.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | The KiCad project. Open the `.kicad_pro`. |
 | `Shelly-Track-Board-Gerbers.zip` | What a board maker needs: copper, mask, silkscreen, outline and drill files. |
 | `gerbers/` | The same files, unzipped. |
-| `Shelly-Track-Board-BOM.csv` | Parts list, exported from the schematic. |
+| `Shelly-Track-Board-BOM.csv` | Parts list, exported from the schematic (board parts only). |
+| `documents/Shelly-RGBWW-Track-Board-Parts-and-Notes.docx`, `.pdf` | The full parts list, mounting hardware included, with all these notes. |
 | `Shelly-Track-Board-Schematic.pdf`, `-Top.pdf`, `-Bottom.pdf` | Printable schematic and copper layers. |
 | `tools/make_board.py` | Makes the schematic and board. Run it with KiCad's Python, then refill zones and export. |
 
@@ -19,6 +20,11 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 - Upload `Shelly-Track-Board-Gerbers.zip`.
 - The fuse holders' datasheet lists mounting for 1.5 mm and 2.5 mm boards. A standard 1.6 mm board should be
   the 1.5 mm case, but check one holder's locking peg in the first board before soldering all six.
+
+## Mounting
+
+The four 3.2 mm holes take four M3 female-female hex standoffs, 10 mm aluminum (Keystone 24433), with eight
+M3 x 6 mm pan head screws (McMaster-Carr 92000A116), one above and one below each standoff.
 
 ## Wiring
 
