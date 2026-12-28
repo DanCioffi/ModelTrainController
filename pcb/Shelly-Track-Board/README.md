@@ -5,7 +5,7 @@ Shelly switches each track's center rail to ground with PWM; the outer rails sit
 track has a fuse, a flyback diode across the motor, and a green LED that is lit while the track has power.
 
 | File | What it is |
-|---|---|
+| --- | --- |
 | `Shelly-Track-Board.kicad_pro`, `.kicad_sch`, `.kicad_pcb` | The KiCad project. Open the `.kicad_pro`. |
 | `Shelly-Track-Board-Gerbers.zip` | What a board maker needs: copper, mask, silkscreen, outline and drill files. |
 | `gerbers/` | The same files, unzipped. |
@@ -28,7 +28,7 @@ JLCPCB or PCBWay will usually cost least. Compare full prices, with shipping and
 can cost more than the boards.
 
 | Maker | Country | Notes |
-|---|---|---|
+| --- | --- | --- |
 | [JLCPCB](https://jlcpcb.com) | China | Usually the cheapest. Its lowest intro price covers boards up to 100 x 100 mm only, and 2 oz copper costs extra. |
 | [PCBWay](https://www.pcbway.com) | China | Prices close to JLCPCB. A good choice for 2 oz copper. |
 | [OSH Park](https://oshpark.com) | US | About $5 per square inch for three boards: about $130 for three of this board. No import paperwork. Check that 2 oz copper at 1.6 mm is offered. |
