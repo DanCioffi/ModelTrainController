@@ -10,7 +10,7 @@ turned on or off by hand, levels, and the off when the master is turned off. Upd
 
 The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
 driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0, the ZEN56 driver at
-1.0, the Shelly RGBWW driver at 1.0.
+1.0, the Shelly RGBWW driver at 1.0, the Channel driver at 1.0.
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
@@ -35,7 +35,7 @@ in its Lights x5 profile (`light`): five Generic Component Dimmer children, "Mot
 number setting, worked over the local network by Shelly's Gen2 RPC (`/rpc/Light.Set` and so on; no cloud, and no Matter by
 the owner's choice). A child shows only what `Shelly.GetStatus` reports, read after each command and every few seconds.
 Configure writes into each output an off after Safety off hours (`auto_off`, 12 by default, to match the app's longest-run
-limit) and `initial_state` off, so the Shelly stops a train without the hub. Each output's current (`light:n.current`) is on the parent device, `current1` to `current5`, `trackCurrents`, and the total as `amperage` (1.1), as a Generic Component Dimmer has no attribute for it. The Shelly's authentication must be off.
+limit) and `initial_state` off, so the Shelly stops a train without the hub. Each output's current (`light:n.current`) is on the parent device, `current1` to `current5`, `trackCurrents`, and the total as `amperage` (1.1), and from 1.2 on each output's own device as `amperage`: the children are on `ModelTrainControllerChannelDriver.groovy` (2026-12-28, Model Train Controller Channel, 1.0, required in the manifest), a component dimmer with `amperage` and a `tile` the app sets through its `setTile` command, falling back to Generic Component Dimmer if it is missing; Recreate Channels remakes children left on that. The Shelly's authentication must be off.
 The board between the Shelly and five tracks (fuse, flyback diode and LED per track) is the KiCad 10 project in
 `pcb/Shelly-Track-Board` (2026-12-28), Gerbers included. Its `tools/make_board.py` makes the schematic and board:
 change the layout there and run it again rather than editing the board by hand.
@@ -166,7 +166,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
   `updateDashboards()`. Tiles: the countdown page for the master (a Switch tile until 2.2.71), the countdown for each track, Dimmer as well
   for a track with a level, a Dimmer tile of each real device with a level on a Motor Controller track (2026-12-20, 2.2.69,
-  for the ZEN56 driver's channel devices; never taken off again by the app), and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Sensor Device 1's run counts down to its State After its Cycle, "2:10 to Hold" (2026-12-17, `sensorRunsTo`); a run of Device 2's to Off. Otherwise its text is Off, or Master is off (2026-12-17; the owner tried the track's next change and chose this). Its background is sensor 1's own state: dark green triggered (#347739), otherwise red (2026-12-16), now the colour chosen at the top of Sensors, `sensorColour()`, the tracks' `trackBlue()` until one is (2026-12-17). Every red on
+  for the ZEN56 driver's channel devices; never taken off again by the app), or for one that has a `tile` attribute and
+  `setTile`, such as a Shelly output, the app's own page instead, two tiles high (`tall`, laid out by `withTiles` in rows
+  of their own), with its switch, a level slider and its current, polled every 5 seconds (2026-12-28, 2.3.2, `/device`
+  mappings, `tiledDevices`, `showDeviceTiles`); it works the device directly, as the Dimmer tile does, and for each sensor's first virtual device an Attribute tile of `tile`: a light for sensor 1's own cycle only, red until triggered, yellow in its delay, green in its run, counting down each (2026-12-15). Sensor Device 1's run counts down to its State After its Cycle, "2:10 to Hold" (2026-12-17, `sensorRunsTo`); a run of Device 2's to Off. Otherwise its text is Off, or Master is off (2026-12-17; the owner tried the track's next change and chose this). Its background is sensor 1's own state: dark green triggered (#347739), otherwise red (2026-12-16), now the colour chosen at the top of Sensors, `sensorColour()`, the tracks' `trackBlue()` until one is (2026-12-17). Every red on
   the tiles is the dashboard's own off-switch background, read from the layout's `customColors` into `atomicState.offRed`
   by `noteOffColour`, #d32f2f until one is found.
   That page covers the whole tile, its title hidden by the CSS block and its name drawn by the page itself. A marked block in the dashboard's custom CSS wraps long names on those tiles,

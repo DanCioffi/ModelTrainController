@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.1. It has its own number, apart from the app's.
+ * Version 1.2. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -18,8 +18,9 @@
  *
  * Each output's current, as the Shelly measures it, is shown on this device (1.1, 2026-12-28, the owner's request "add
  * the track current to the Shelly driver"): Current 1 to Current 5 in amps, Track Currents naming each track, and the
- * total as amperage. They are on this device rather than the track dimmers, as a Generic Component Dimmer has no
- * attribute for them.
+ * total as amperage. Each output's own current is on its output device too (1.2, 2026-12-28: "I want the current on the
+ * Motor Control - Track n tiles"), which needed a driver of the app's own, Model Train Controller Channel, in place of
+ * the hub's Generic Component Dimmer: that one keeps only switch and level.
  *
  * Not yet run on a Shelly (2026-12-28). Before any train goes on, check each output with a meter. The Shelly's own
  * password (authentication) must be off: this driver does not sign in.
@@ -161,24 +162,45 @@ private String pollCron() {
   return seconds >= 60 ? "0 * * ? * *" : "*/${seconds} * * ? * *"
 }
 
-// Generic Component Dimmer is the hub's own driver for a child dimmer, so nothing else needs installing for them. Not
-// components: the Model Train Controller app must be able to pick each one as a track's device.
+// Model Train Controller Channel (2026-12-28), so each output can show its current; the hub's own Generic Component
+// Dimmer, as 1.0 and 1.1 used, if that driver is not installed. Not components: the Model Train Controller app must be
+// able to pick each one as a track's device.
 private void createChannels() {
   channelIds().each { ch ->
     if (!getChildDevice(childDni(ch))) {
       String label = channelLabel(ch)
       try {
-        addChildDevice("hubitat", "Generic Component Dimmer", childDni(ch), [name: label, label: label, isComponent: false])
+        addChildDevice("modelTrainController", "Model Train Controller Channel", childDni(ch),
+                       [name: label, label: label, isComponent: false])
         log.info "${device.displayName}: created ${label}"
       } catch (Exception e) {
-        log.error "${device.displayName}: could not create ${label}: ${e.message}"
+        log.warn "${device.displayName}: Model Train Controller Channel is not installed, so ${label} cannot show its current: ${e.message}"
+        try {
+          addChildDevice("hubitat", "Generic Component Dimmer", childDni(ch), [name: label, label: label, isComponent: false])
+          log.info "${device.displayName}: created ${label}"
+        } catch (Exception again) {
+          log.error "${device.displayName}: could not create ${label}: ${again.message}"
+        }
       }
     }
   }
 }
 
-// Makes any that are missing and gives all five their names again.
+// Makes any that are missing and gives all five their names again. One made by 1.0 or 1.1 on Generic Component Dimmer
+// is made again on Model Train Controller Channel, so it shows its current; a track that used it must then be given
+// the new one in the app.
 void recreateChannels() {
+  channelIds().each { ch ->
+    def child = getChildDevice(childDni(ch))
+    if (child && child.typeName == "Generic Component Dimmer") {
+      try {
+        deleteChildDevice(childDni(ch))
+        log.warn "${device.displayName}: remaking ${child.label} so it shows its current; give it to its track again in the app"
+      } catch (Exception e) {
+        log.error "${device.displayName}: could not remake ${child.label}: ${e.message}"
+      }
+    }
+  }
   createChannels()
   renameChannels(true)
   refresh()
@@ -417,14 +439,15 @@ void statusReply(resp, Map data) {
       if (level > top) top = level
     }
     if (light.apower != null) power += (light.apower as BigDecimal)
+    BigDecimal a = null
     if (light.current != null) {
-      BigDecimal a = (light.current as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP)
+      a = (light.current as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP)
       amps += a
       sendEvent(name: "current" + (ch + 1), value: a, unit: "A")
       perTrack << "Track ${trackNumber(ch)}: ${a} A"
     }
     if (volts == null && light.voltage != null) volts = (light.voltage as BigDecimal).setScale(1, java.math.RoundingMode.HALF_UP)
-    showChannel(ch, on, level)
+    showChannel(ch, on, level, a)
     noteErrors(ch, light.errors ?: [])
   }
   if (anyMissing && !state.warnedProfile) {
@@ -444,11 +467,13 @@ void statusReply(resp, Map data) {
   if (volts != null) sendEvent(name: "voltage", value: volts, unit: "V")
 }
 
-private void showChannel(int ch, boolean on, int level) {
+private void showChannel(int ch, boolean on, int level, BigDecimal amps) {
   def child = getChildDevice(childDni(ch))
   if (!child) return
   List events = [[name: "switch", value: on ? "on" : "off", descriptionText: "${child.displayName} is ${on ? 'on' : 'off'}"]]
   if (on) events << [name: "level", value: level, unit: "%", descriptionText: "${child.displayName} is at ${level}%"]
+  // A Generic Component Dimmer has no amperage and leaves it out.
+  if (amps != null) events << [name: "amperage", value: amps, unit: "A"]
   if (txtEnable && child.currentValue("switch") != (on ? "on" : "off")) log.info "${child.displayName} is ${on ? 'on' : 'off'}"
   child.parse(events)
 }

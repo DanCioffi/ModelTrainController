@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.3.1, also in appVersion() below. The driver has its own number.
+ * Version 2.3.2, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -48,6 +48,11 @@ mappings {
   path("/master") { action: [GET: "masterTilePage"] }
   path("/master/state") { action: [GET: "masterTileState"] }
   path("/master/turn/:to") { action: [POST: "masterTileTurn"] }
+  // A Motor Control device's own tile, its switch, level and current (2026-12-28).
+  path("/device/:id") { action: [GET: "deviceTilePage"] }
+  path("/device/:id/state") { action: [GET: "deviceTileState"] }
+  path("/device/:id/turn/:to") { action: [POST: "deviceTileTurn"] }
+  path("/device/:id/level/:v") { action: [POST: "deviceTileLevel"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -55,7 +60,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.3.1"
+  return "2.3.2"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1571,6 +1576,7 @@ private void showTrack(int n) {
   track.sendEvent(name: "switch", value: phase(n) == "running" ? "on" : "off")
   if (devices(n).any { usesLevel(n, it) }) track.sendEvent(name: "level", value: trackLevel(n), unit: "%")
   track.sendEvent(name: "tile", value: tileFrame(n))
+  showDeviceTiles(n)
   // The lights of the sensors that control this track follow it.
   sensorList().findAll { controlledTrack(it) == n }.each { c -> showSensorLight(c) }
 }
@@ -1931,6 +1937,214 @@ private String tileHtml() {
 </html>'''
 }
 
+// --- A Motor Control device's tile (2026-12-28, 2.3.2) ----------------------------------------------------------
+// "I want the current on the Motor Control - Track n tiles. If necessary make the tiles 2 tiles high." A Dimmer tile
+// shows only a level, so a device that can hold a page of the app's own, as the Shelly's outputs on the Model Train
+// Controller Channel driver can, gets this one in its place: its switch, its level and the current the Shelly measures.
+// It works the device itself, as the Dimmer tile did (2.2.69): on starts the track's run, off or 0 stops it, and a new
+// level lasts until the app next sets one. It asks for the current every 5 seconds, so the hub sends no event for it.
+
+private List tiledDevices(int n) {
+  if (controlType(n) != "Motor Controller") return []
+  return devices(n).findAll { hasLevel(it) && it.hasAttribute("tile") && it.hasCommand("setTile") }
+}
+
+private void showDeviceTiles(int n) {
+  tiledDevices(n).each { device ->
+    try {
+      String frame = deviceFrame(n, device)
+      if (device.currentValue("tile") != frame) device.setTile(frame)
+    } catch (Exception e) {
+      debug "${trackName(n)}: could not give ${device.displayName} its tile: ${e.message}"
+    }
+  }
+}
+
+private String deviceFrame(int n, device) {
+  String token = atomicState.accessToken
+  if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
+  String version = (appVersion() + device.displayName + tileColour(n) + offRed()).hashCode().toString()
+  return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/device/" +
+         device.id + "?access_token=" + token + "&amp;v=" + version +
+         "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>"
+}
+
+private Map requestedDevice() {
+  String id = params.id
+  for (n in trackList()) {
+    def device = tiledDevices(n as Integer).find { it.id.toString() == id }
+    if (device) return [n: n as Integer, device: device]
+  }
+  return null
+}
+
+private String deviceJson(Map found) {
+  def device = found.device
+  def amps = device.currentValue("amperage", true)
+  def level = device.currentValue("level", true)
+  return groovy.json.JsonOutput.toJson([on: device.currentValue("switch", true) == "on", level: level != null ? level as Integer : 0,
+                                       amps: amps != null ? (amps as BigDecimal).setScale(2, java.math.RoundingMode.HALF_UP).toString() : null,
+                                       master: masterIsOn(), name: device.displayName])
+}
+
+def deviceTileState() {
+  Map found = requestedDevice()
+  if (!found) return render(status: 404, contentType: "text/plain", data: "No such device")
+  return render(status: 200, contentType: "application/json", data: deviceJson(found))
+}
+
+def deviceTileTurn() {
+  Map found = requestedDevice()
+  if (!found) return render(status: 404, contentType: "text/plain", data: "No such device")
+  try {
+    if (params.to == "on") found.device.on()
+    else if (params.to == "off") found.device.off()
+  } catch (Exception e) {
+    log.error "${trackName(found.n)}: could not turn ${params.to} ${found.device.displayName} from its tile: ${e.message}"
+  }
+  return render(status: 200, contentType: "application/json", data: deviceJson(found))
+}
+
+def deviceTileLevel() {
+  Map found = requestedDevice()
+  if (!found) return render(status: 404, contentType: "text/plain", data: "No such device")
+  String v = params.v
+  if (v?.isInteger() && (v as Integer) >= 0 && (v as Integer) <= 100) {
+    try {
+      found.device.setLevel(v as Integer)
+    } catch (Exception e) {
+      log.error "${trackName(found.n)}: could not set ${found.device.displayName} to ${v}% from its tile: ${e.message}"
+    }
+  }
+  return render(status: 200, contentType: "application/json", data: deviceJson(found))
+}
+
+def deviceTilePage() {
+  Map found = requestedDevice()
+  if (!found) return render(status: 404, contentType: "text/plain", data: "No such device")
+  return render(status: 200, contentType: "text/html", data: deviceTileHtml().replace("DEVICE_STATE", deviceJson(found))
+                                                         .replace("OFF_RED", offRed()).replace("TRACK_BLUE", tileColour(found.n)))
+}
+
+private String deviceTileHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Motor Control</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { background: TRACK_BLUE; display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+         gap: 6px; padding-top: 8px; box-sizing: border-box; font-family: Roboto, Arial, sans-serif; color: #fff;
+         text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+  #name { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 4px 3px; font-size: 13px; line-height: 1.2;
+          text-align: center; white-space: normal; overflow-wrap: anywhere; }
+  /* The track tile's switch, so the two read alike. */
+  #switch { position: relative; width: 42px; height: 21px; padding: 0; border: 2px solid #fff; border-radius: 13px;
+            background: OFF_RED; cursor: pointer; transition: background .2s; box-sizing: content-box; }
+  #switch[aria-checked=true] { background: #2e9e4f; }
+  #switch:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 2px; }
+  #switch:disabled { opacity: .6; }
+  #knob { position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%; background: #fff;
+          transition: left .2s; }
+  #switch[aria-checked=true] #knob { left: 23px; }
+  #level { width: 80%; accent-color: #fff; cursor: pointer; }
+  #levelText { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  #amps { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  #ampsLabel { font-size: 10px; margin-top: -6px; }
+</style>
+</head>
+<body>
+<button id="switch" type="button" role="switch" aria-checked="false" aria-label="Motor Control"><span id="knob"></span></button>
+<input id="level" type="range" min="0" max="100" step="1" aria-label="Level">
+<div id="levelText"></div>
+<div id="amps"></div>
+<div id="ampsLabel">current</div>
+<div id="name"></div>
+<script>
+  var state = DEVICE_STATE;
+  var asked = Date.now();
+  var sliding = false;
+  var button = document.getElementById("switch");
+  var level = document.getElementById("level");
+  var levelText = document.getElementById("levelText");
+  var amps = document.getElementById("amps");
+  var ampsLabel = document.getElementById("ampsLabel");
+  var names = document.getElementById("name");
+
+  // As the track tile's page does: colour the dashboard's tile around this page and let the page cover it.
+  function fillTile(colour) {
+    try {
+      var frame = window.frameElement;
+      var tile = frame && frame.closest(".tile");
+      if (!tile) return;
+      tile.style.setProperty("position", "relative", "important");
+      tile.style.setProperty("padding", "0", "important");
+      tile.style.setProperty("background", colour, "important");
+      tile.style.setProperty("box-shadow", "none", "important");
+      tile.style.setProperty("border-color", colour, "important");
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
+        box.style.setProperty("position", "static", "important");
+      });
+      var title = tile.querySelector(".tile-title");
+      if (title) title.style.setProperty("visibility", "hidden", "important");
+    } catch (e) {}
+  }
+
+  function draw() {
+    fillTile("TRACK_BLUE");
+    button.setAttribute("aria-checked", state.on ? "true" : "false");
+    if (!sliding) level.value = state.level;
+    levelText.textContent = (sliding ? level.value : state.level) + "%";
+    // A device that gives no current, or none yet, shows none rather than 0 A.
+    var known = state.amps !== null && state.amps !== undefined;
+    amps.textContent = known ? state.amps + " A" : "";
+    ampsLabel.style.display = known ? "" : "none";
+    names.textContent = state.name || "";
+  }
+
+  function ask(path, method) {
+    asked = Date.now();
+    return fetch(location.pathname + path + location.search, { method: method, cache: "no-store" })
+      .then(function (reply) {
+        if (!reply.ok) throw new Error(reply.status);
+        return reply.json();
+      })
+      .then(function (answer) {
+        state = answer;
+        draw();
+      });
+  }
+
+  // The Shelly is read back a moment after a command, so the answer to the command itself may not show it yet.
+  function settle() {
+    setTimeout(function () { ask("/state", "GET").catch(function () {}); }, 1500);
+  }
+
+  button.onclick = function () {
+    button.disabled = true;
+    ask("/turn/" + (state.on ? "off" : "on"), "POST")
+      .catch(function () { levelText.textContent = "No answer from the hub"; })
+      .then(function () { button.disabled = false; settle(); });
+  };
+
+  level.oninput = function () { sliding = true; draw(); };
+  level.onchange = function () {
+    ask("/level/" + level.value, "POST")
+      .catch(function () { levelText.textContent = "No answer from the hub"; })
+      .then(function () { sliding = false; settle(); });
+  };
+
+  setInterval(function () {
+    if (!document.hidden && !sliding && !button.disabled && Date.now() - asked > 5000) ask("/state", "GET").catch(function () {});
+  }, 1000);
+  draw();
+</script>
+</body>
+</html>'''
+}
+
 // --- Putting the tracks on dashboards ------------------------------------------------------------------------
 
 // Hubitat has no supported way for an app to change a dashboard. This asks the hub for the same pages its own dashboard
@@ -2072,8 +2286,14 @@ private List wantedTiles() {
     // The real device's own slider as well, for a Motor Controller track (2026-12-20, 2.2.69: "add tiles for the Motor
     // Control devices too", the ZEN56 driver's channel devices). Moving it works the device directly: off or 0 stops the
     // track, on starts its run, and a new level lasts until the app next sets one.
+    // One that can hold the app's page has that instead, two tiles high, with its current (2026-12-28, 2.3.2).
     if (controlType(n) == "Motor Controller") {
-      devices(n).findAll { hasLevel(it) }.each { device -> wanted << [device: device.id.toString(), template: "dimmer"] }
+      List paged = tiledDevices(n).collect { it.id.toString() }
+      devices(n).findAll { hasLevel(it) }.each { device ->
+        String did = device.id.toString()
+        wanted << (paged.contains(did) ? [device: did, template: "attribute", templateExtra: "tile", tall: true]
+                                       : [device: did, template: "dimmer"])
+      }
     }
   }
   // Only a sensor's first virtual device goes on a dashboard (2026-12-15), as its light: an Attribute tile of "tile".
@@ -2158,11 +2378,19 @@ private Map withTiles(Map layout, List fresh) {
     nextId = Math.max(nextId, wholeNumber(tile.id, 0) + 1)
     firstRow = Math.max(firstRow, wholeNumber(tile.row, 1) + wholeNumber(tile.rowSpan, 1))
   }
-  fresh.eachWithIndex { tile, i ->
-    tiles << (tile + [id: nextId + i, row: firstRow + i.intdiv(perRow) * high, col: 1 + (i % perRow) * wide,
-                      rowSpan: high, colSpan: wide])
+  // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest.
+  int row = firstRow
+  [fresh.findAll { !it.tall }, fresh.findAll { it.tall }].each { group ->
+    if (!group) return
+    int tall = group[0].tall ? high * 2 : high
+    group.eachWithIndex { tile, i ->
+      tiles << (tile.findAll { k, v -> k != "tall" } + [id: nextId, row: row + i.intdiv(perRow) * tall,
+                                                         col: 1 + (i % perRow) * wide, rowSpan: tall, colSpan: wide])
+      nextId++
+    }
+    row += ((group.size() - 1).intdiv(perRow) + 1) * tall
   }
-  int lastRow = firstRow + (fresh.size() - 1).intdiv(perRow) * high + high - 1
+  int lastRow = row - 1
   return layout + [tiles: tiles, cols: columns, rows: Math.max(wholeNumber(layout.rows, 1), lastRow)]
 }
 
