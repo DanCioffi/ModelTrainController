@@ -84,6 +84,41 @@ To set it up after updating:
 The app never removes a tile, so delete any old Dimmer tiles for these devices by hand. Use the current readings
 to choose a track's fuse: a train that draws close to 3 A while running normally needs the 5 A fuse.
 
+## Reliability
+
+The Shelly should be dependable hardware, but it is built for LED lighting, not motors. How it handles motors, and
+the Hubitat driver, which has not yet run on a real Shelly, are the two unknowns. These notes are from general
+knowledge, not tests.
+
+In its favour:
+
+- **Shelly's Pro line.** It mounts on a DIN rail and is made for permanent installs, not a plug-in gadget.
+- **No Wi-Fi needed.** Connect it by its Ethernet port with a fixed IP address, so the hub's control does not depend
+  on Wi-Fi.
+- **The safety off is in the Shelly.** Each output turns itself off after the Safety off time, and every output
+  starts off after a power cut, so a hub or network failure cannot leave a train running all night.
+- **It protects itself.** It cuts an output on overcurrent, overtemperature or overpower. The fuses on the board back
+  that up.
+
+What could cause trouble:
+
+- **Motors are not what it is designed for.** A motor's starting surge, or a stalled train, can trip its overcurrent
+  protection and switch that output off. That is safe, but it can be a nuisance. The Shelly may also report an
+  unsupported-load error on some motors, so test one train before wiring all five.
+- **Heat.** Several outputs running near their rating in a closed box may trigger its overtemperature cut-off. Leave
+  room around it for air, and keep each track well under its 6 A rating; the 3 A fuses already do that.
+- **Motor whine.** At low levels, the switching frequency it uses to set the level (PWM) can make motors hum. The
+  driver's High-frequency PWM setting may help; try it on one track first.
+- **Firmware updates.** An update could change how the Shelly answers the hub. Turn off automatic updates, and check
+  the hub's log after any manual one.
+- **The driver.** It has not yet run on a real Shelly, and that is the biggest unknown today.
+
+Before trusting it unattended:
+
+1. Run one train for an hour while watching the hub's log and the track's current reading.
+2. Check the Safety off: set it to a few minutes, turn a track on, unplug the hub, and confirm the track goes off.
+3. Check each output with a meter before connecting track.
+
 ## Checks (2026-12-28)
 
 ERC: 0 errors, 0 warnings. DRC: 0 violations, 0 unconnected pads, 0 schematic parity issues. The wire openings
