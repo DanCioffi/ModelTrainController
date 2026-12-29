@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1500" viewBox="0 0 1600 1500" font-family="Arial, sans-serif" fill="#1c2733">
+<rect width="1600" height="1500" fill="#fff"/>
+<text x="60" y="62" font-size="34" text-anchor="start" font-weight="bold" fill="#1c2733">Layout lighting on a Shelly Wave Dimmer US LR</text>
+<text x="60" y="96" font-size="20" text-anchor="start" font-weight="normal" fill="#51606e">120 V AC dimmer → 12 V AC Class 2 iron-core transformer → fused lamp circuits. Incandescent lamps only on the 12 V side; no trains.</text>
+<rect x="60" y="160" width="220" height="380" rx="10" fill="#eef2f6" stroke="#1c2733" stroke-width="3"/>
+<text x="170" y="390" font-size="24" text-anchor="middle" font-weight="bold" fill="#1c2733">120 V AC</text>
+<text x="170" y="418" font-size="16" text-anchor="middle" font-weight="normal" fill="#1c2733">15 A branch circuit,</text>
+<text x="170" y="440" font-size="16" text-anchor="middle" font-weight="normal" fill="#1c2733">3-wire cord or</text>
+<text x="170" y="462" font-size="16" text-anchor="middle" font-weight="normal" fill="#1c2733">junction box</text>
+<text x="268" y="216" font-size="16" text-anchor="end" font-weight="bold" fill="#111111">L (black)</text>
+<text x="268" y="346" font-size="16" text-anchor="end" font-weight="bold" fill="#7b8794">N (white)</text>
+<text x="268" y="496" font-size="16" text-anchor="end" font-weight="bold" fill="#2e7d32">G (green)</text>
+<rect x="620" y="160" width="330" height="380" rx="10" fill="#e8f0fb" stroke="#1c2733" stroke-width="3"/>
+<text x="785.0" y="310" font-size="25" text-anchor="middle" font-weight="bold" fill="#1c2733">Shelly Wave Dimmer</text>
+<text x="785.0" y="340" font-size="18" text-anchor="middle" font-weight="normal" fill="#1c2733">US LR, QLDM-0A101USL</text>
+<text x="785.0" y="366" font-size="17" text-anchor="middle" font-weight="normal" fill="#51606e">trailing edge, 200 W max</text>
+<text x="785.0" y="390" font-size="17" text-anchor="middle" font-weight="normal" fill="#51606e">Z-Wave to the hub</text>
+<text x="634" y="216" font-size="18" text-anchor="start" font-weight="bold" fill="#1c2733">L</text>
+<text x="634" y="266" font-size="18" text-anchor="start" font-weight="bold" fill="#1c2733">SW1</text>
+<text x="634" y="346" font-size="18" text-anchor="start" font-weight="bold" fill="#1c2733">N</text>
+<text x="634" y="436" font-size="18" text-anchor="start" font-weight="bold" fill="#1c2733">SW2</text>
+<text x="936" y="216" font-size="18" text-anchor="end" font-weight="bold" fill="#1c2733">O (load)</text>
+<text x="680" y="436" font-size="15" text-anchor="start" font-weight="normal" fill="#51606e">unused</text>
+<path d="M280 210H400" fill="none" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+<rect x="400" y="194" width="80" height="32" fill="#fff" stroke="#1c2733" stroke-width="3"/>
+<path d="M400 210H480" stroke="#1c2733" stroke-width="3"/>
+<text x="440.0" y="184" font-size="18" text-anchor="middle" font-weight="bold" fill="#1c2733">F1</text>
+<text x="440.0" y="250" font-size="16" text-anchor="middle" font-weight="normal" fill="#1c2733">T1A slow-blow</text>
+<path d="M480 210H620" fill="none" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="540" cy="210" r="8" fill="#111111"/>
+<path d="M540 210V258" fill="none" stroke="#111111" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="540" cy="266" r="6" fill="#fff" stroke="#1c2733" stroke-width="3"/>
+<circle cx="580" cy="266" r="6" fill="#fff" stroke="#1c2733" stroke-width="3"/>
+<path d="M530 248H590M560 248V236" stroke="#1c2733" stroke-width="3"/>
+<path d="M586 266H620" fill="none" stroke="#111111" stroke-width="4" stroke-linejoin="round"/>
+<text x="560" y="296" font-size="15" text-anchor="middle" font-weight="bold" fill="#1c2733">S1 push button</text>
+<text x="556" y="314" font-size="13" text-anchor="middle" font-weight="normal" fill="#51606e">optional, 120 V rated</text>
+<path d="M280 340H520" fill="none" stroke="#7b8794" stroke-width="6" stroke-linejoin="round"/>
+<path d="M520 340H620" fill="none" stroke="#7b8794" stroke-width="6" stroke-linejoin="round"/>
+<circle cx="520" cy="340" r="8" fill="#7b8794"/>
+<path d="M520 340V580H1060V430" fill="none" stroke="#7b8794" stroke-width="6" stroke-linejoin="round"/>
+<path d="M950 210H1060V330" fill="none" stroke="#111111" stroke-width="6" stroke-linejoin="round"/>
+<text x="1000" y="196" font-size="15" text-anchor="middle" font-weight="normal" fill="#51606e">dimmed 120 V</text>
+<path d="M1060 330a12.5 12.5 0 0 1 0 25" fill="none" stroke="#1c2733" stroke-width="4"/>
+<path d="M1060 355a12.5 12.5 0 0 1 0 25" fill="none" stroke="#1c2733" stroke-width="4"/>
+<path d="M1060 380a12.5 12.5 0 0 1 0 25" fill="none" stroke="#1c2733" stroke-width="4"/>
+<path d="M1060 405a12.5 12.5 0 0 1 0 25" fill="none" stroke="#1c2733" stroke-width="4"/>
+<path d="M1120 355a12.5 12.5 0 0 1 0 -25" fill="none" stroke="#1c2733" stroke-width="4" transform="rotate(180 1120 342.5)"/>
+<path d="M1120 380a12.5 12.5 0 0 1 0 -25" fill="none" stroke="#1c2733" stroke-width="4" transform="rotate(180 1120 367.5)"/>
+<path d="M1120 405a12.5 12.5 0 0 1 0 -25" fill="none" stroke="#1c2733" stroke-width="4" transform="rotate(180 1120 392.5)"/>
+<path d="M1120 430a12.5 12.5 0 0 1 0 -25" fill="none" stroke="#1c2733" stroke-width="4" transform="rotate(180 1120 417.5)"/>
+<path d="M1084 318V442M1096 318V442" stroke="#1c2733" stroke-width="4"/>
+<text x="1090" y="300" font-size="20" text-anchor="middle" font-weight="bold" fill="#1c2733">T1</text>
+<text x="1210" y="400" font-size="16" text-anchor="start" font-weight="bold" fill="#1c2733">120 V : 12 V AC, 50 VA, Class 2</text>
+<text x="1210" y="422" font-size="16" text-anchor="start" font-weight="normal" fill="#1c2733">Triad TCT50-03E07AB</text>
+<path d="M280 490H460V640H1090V452" fill="none" stroke="#2e7d32" stroke-width="4" stroke-linejoin="round"/>
+<text x="470" y="662" font-size="15" text-anchor="start" font-weight="normal" fill="#2e7d32">G to T1's frame and any metal enclosure</text>
+<path d="M1120 330H1180V720" fill="none" stroke="#ef6c00" stroke-width="6" stroke-linejoin="round"/>
+<path d="M1120 430H1140V1040" fill="none" stroke="#1565c0" stroke-width="6" stroke-linejoin="round"/>
+<text x="1190" y="330" font-size="16" text-anchor="start" font-weight="bold" fill="#ef6c00">12 V AC</text>
+<text x="1192" y="560" font-size="15" text-anchor="start" font-weight="normal" fill="#1565c0">blue: 12 V AC common</text>
+<rect x="1240" y="700" width="300" height="60" rx="10" fill="#fff3e0" stroke="#1c2733" stroke-width="3"/>
+<text x="1390" y="737" font-size="17" text-anchor="middle" font-weight="bold" fill="#1c2733">Fuse block, F2–F5, 1 A each</text>
+<path d="M1180 720H1240" fill="none" stroke="#ef6c00" stroke-width="6" stroke-linejoin="round"/>
+<path d="M1260 760V810H1480" fill="none" stroke="#ef6c00" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="1500" cy="810" r="20" fill="#fff8e1" stroke="#1c2733" stroke-width="3"/>
+<path d="M1486 796L1514 824M1514 796L1486 824" stroke="#1c2733" stroke-width="3"/>
+<path d="M1520 810H1560V1040" fill="none" stroke="#1565c0" stroke-width="4" stroke-linejoin="round"/>
+<text x="1474" y="800" font-size="13" text-anchor="end" font-weight="normal" fill="#51606e">Lamp circuit 1</text>
+<path d="M1295 760V870H1480" fill="none" stroke="#ef6c00" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="1500" cy="870" r="20" fill="#fff8e1" stroke="#1c2733" stroke-width="3"/>
+<path d="M1486 856L1514 884M1514 856L1486 884" stroke="#1c2733" stroke-width="3"/>
+<path d="M1520 870H1560V1040" fill="none" stroke="#1565c0" stroke-width="4" stroke-linejoin="round"/>
+<text x="1474" y="860" font-size="13" text-anchor="end" font-weight="normal" fill="#51606e">Lamp circuit 2</text>
+<path d="M1330 760V930H1480" fill="none" stroke="#ef6c00" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="1500" cy="930" r="20" fill="#fff8e1" stroke="#1c2733" stroke-width="3"/>
+<path d="M1486 916L1514 944M1514 916L1486 944" stroke="#1c2733" stroke-width="3"/>
+<path d="M1520 930H1560V1040" fill="none" stroke="#1565c0" stroke-width="4" stroke-linejoin="round"/>
+<text x="1474" y="920" font-size="13" text-anchor="end" font-weight="normal" fill="#51606e">Lamp circuit 3</text>
+<path d="M1365 760V990H1480" fill="none" stroke="#ef6c00" stroke-width="4" stroke-linejoin="round"/>
+<circle cx="1500" cy="990" r="20" fill="#fff8e1" stroke="#1c2733" stroke-width="3"/>
+<path d="M1486 976L1514 1004M1514 976L1486 1004" stroke="#1c2733" stroke-width="3"/>
+<path d="M1520 990H1560V1040" fill="none" stroke="#1565c0" stroke-width="4" stroke-linejoin="round"/>
+<text x="1474" y="980" font-size="13" text-anchor="end" font-weight="normal" fill="#51606e">Lamp circuit 4</text>
+<path d="M1140 1040H1560" fill="none" stroke="#1565c0" stroke-width="6" stroke-linejoin="round"/>
+<text x="1360" y="1070" font-size="15" text-anchor="middle" font-weight="normal" fill="#51606e">lamps in parallel on each circuit, at most 40 W in all</text>
+<text x="60" y="1100" font-size="24" text-anchor="start" font-weight="bold" fill="#1c2733">Parts list</text>
+<rect x="60" y="1120" width="1480" height="30" fill="#f2f2f2"/>
+<text x="68" y="1141" font-size="15" text-anchor="start" font-weight="bold" fill="#1c2733">Ref</text>
+<text x="168" y="1141" font-size="15" text-anchor="start" font-weight="bold" fill="#1c2733">Part</text>
+<text x="768" y="1141" font-size="15" text-anchor="start" font-weight="bold" fill="#1c2733">Qty</text>
+<text x="868" y="1141" font-size="15" text-anchor="start" font-weight="bold" fill="#1c2733">Notes</text>
+<path d="M60 1150H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1171" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">U1</text>
+<text x="168" y="1171" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Shelly Wave Dimmer US LR, QLDM-0A101USL</text>
+<text x="768" y="1171" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1171" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">120 V AC trailing edge, 200 W max; check the code on its label</text>
+<path d="M60 1180H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1201" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">T1</text>
+<text x="168" y="1201" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Triad TCT50-03E07AB transformer</text>
+<text x="768" y="1201" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1201" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">120 V : 12 V AC, 50 VA, Class 2, iron core, chassis mount</text>
+<path d="M60 1210H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1231" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">F1</text>
+<text x="168" y="1231" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">5×20 mm fuse, T1A 250 V slow-blow (Littelfuse 0218001.MXP)</text>
+<text x="768" y="1231" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1231" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">in L, before the dimmer; slow-blow for T1's inrush</text>
+<path d="M60 1240H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1261" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="168" y="1261" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Panel-mount 5×20 mm fuse holder, 250 V, 10 A</text>
+<text x="768" y="1261" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1261" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">for F1</text>
+<path d="M60 1270H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1291" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">F2–F5</text>
+<text x="168" y="1291" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">ATO/ATC blade fuse, 1 A</text>
+<text x="768" y="1291" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">4</text>
+<text x="868" y="1291" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">one per lamp circuit</text>
+<path d="M60 1300H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1321" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="168" y="1321" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Blade fuse block, 4 way or more, common feed</text>
+<text x="768" y="1321" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1321" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">the 12 V AC side only</text>
+<path d="M60 1330H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1351" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">S1</text>
+<text x="168" y="1351" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Momentary push button, 120 V AC rated</text>
+<text x="768" y="1351" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">0–1</text>
+<text x="868" y="1351" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">optional, for dimming by hand; parameter 1 at 0</text>
+<path d="M60 1360H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1381" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="168" y="1381" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">12 V incandescent bulbs (grain of wheat, 12–16 V)</text>
+<text x="768" y="1381" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">as needed</text>
+<text x="868" y="1381" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">40 W in all, 80% of T1; no LEDs on the dimmed side</text>
+<path d="M60 1390H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1411" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="168" y="1411" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Electrical box or enclosure, cord grips, wire nuts</text>
+<text x="768" y="1411" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">1</text>
+<text x="868" y="1411" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">all 120 V wiring closed in; G to the box</text>
+<path d="M60 1420H1540" stroke="#c9d1d9" stroke-width="1"/>
+<text x="68" y="1441" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="168" y="1441" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">Wire: 14 AWG on 120 V; 18 AWG bus and 22 AWG drops on 12 V</text>
+<text x="768" y="1441" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">—</text>
+<text x="868" y="1441" font-size="15" text-anchor="start" font-weight="normal" fill="#1c2733">the Shelly takes 24–14 AWG</text>
+<path d="M60 1450H1540" stroke="#c9d1d9" stroke-width="1"/>
+<rect x="60" y="1120" width="1480" height="330" fill="none" stroke="#1c2733" stroke-width="2"/>
+<text x="60" y="740" font-size="22" text-anchor="start" font-weight="bold" fill="#1c2733">Notes</text>
+<text x="60" y="774" font-size="17" text-anchor="start" font-weight="normal" fill="#1c2733">• 120 V AC can kill. Wire it with the power off, inside a closed box, to local code.</text>
+<text x="60" y="804" font-size="17" text-anchor="start" font-weight="normal" fill="#1c2733">• Keep lamps on T1 whenever it is on; never pull every fuse with the dimmer on.</text>
+<text x="60" y="834" font-size="17" text-anchor="start" font-weight="normal" fill="#1c2733">• Run the dimmer's calibration (parameter 78) once, with the lamps connected.</text>
+<text x="60" y="864" font-size="17" text-anchor="start" font-weight="normal" fill="#1c2733">• Set parameter 17 to 1, so the lamps stay off after a power cut.</text>
+<text x="60" y="894" font-size="17" text-anchor="start" font-weight="normal" fill="#1c2733">• In the app, make it an Accessory with Control Type Dimmer.</text>
+</svg>
