@@ -10,7 +10,7 @@ turned on or off by hand, levels, and the off when the master is turned off. Upd
 
 The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
 driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0, the ZEN56 driver at
-1.0, the Shelly RGBWW driver at 1.0, the Channel driver at 1.0.
+1.0, the Shelly RGBWW driver at 1.0, the Channel driver at 1.0, the four Shelly Wave drivers at 1.0.
 
 The owner's rule (2026-12-15): each time a change the owner asks for alters one of the Groovy files, add 1
 to the last part of that file's version: 2.1.5 becomes 2.1.6, 1.4 becomes 1.5. When the owner asks for the
@@ -39,6 +39,15 @@ limit) and `initial_state` off, so the Shelly stops a train without the hub. Eac
 The board between the Shelly and five tracks (fuse, flyback diode and LED per track) is the KiCad 10 project in
 `pcb/Shelly-Track-Board` (2026-12-28), Gerbers included. Its `tools/make_board.py` makes the schematic and board:
 change the layout there and run it again rather than editing the board by hand.
+Four Z-Wave drivers for Shelly Wave LR devices (2026-12-28, 1.0, optional in the manifest), from Shelly's documentation
+pages, none yet run on a device: `ModelTrainControllerShellyWave1PMDriver.groovy` (the 1PM LR and the 1PM Mini LR, which share
+their parameters: a relay with `power` and `energy`), `...Wave2PMDriver.groovy` (two Generic Component Metering Switch
+children, " - O1" and " - O2", for endpoints 1 and 2), `...WaveDimmerDriver.groovy` (a 120 V AC lamp dimmer: lighting only,
+never a train, as an Accessory with Control Type Dimmer; its schematic and parts list are
+`documents/Shelly-Wave-Dimmer-Layout-Lighting-Wiring.png`) and `...WaveI4DCDriver.groovy` (four Generic Component Contact
+Sensor children, " - Input n", for endpoints 2 to 5, with the inputs set to switch mode so they report a state for Sensors).
+Each output's Safety off is written into the Shelly (auto-off in seconds, at most 32535, so 9 hours), auto-on never, and off
+after a power cut. The normally-open-or-closed parameters (23, 24) are never sent: set wrong, off would power the train.
 
 The namespace is `modelTrainController`, and device ids begin `modelTrainController-`. Do not change
 either once the app is in use: it would cut the virtual devices and dashboard tiles off from the app.
