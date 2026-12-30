@@ -46,7 +46,7 @@ marks the holes at full size.
 
 ## Wiring
 
-- **J1 PSU IN** (bottom left): `+` and `-` of the motor supply, 12 to 24 V DC, about 10 A for four trains.
+- **J1 PSU IN** (bottom left): `+` and `-` of the motor supply, 12 to 24 V DC, 10 A.
 - **J2 SHELLY PWR** (bottom middle, beside J3): `GND` and `+` to the Shelly's `⊥` and `+` terminals.
 - **J3 SHELLY OUTPUTS** (bottom middle): O1 to O5 to the Shelly's O1 to O5.
 - **J4 to J8, TRACK 1 to 5** (top): `+` to the outer rails, `C` to the center rail.
@@ -59,7 +59,9 @@ Printed on the board beside each fuse and in the lower right corner.
 
 - **F1 to F5** (one per track): 3 A ATO blade, Littelfuse 0287003.PXCN. Never above 5 A (0287005.PXCN): each
   Shelly output is rated 6 A.
-- **F6** (main): 15 A ATO blade, Littelfuse 0287015.PXCN, and no larger: the Shelly is rated 16 A in all.
+- **F6** (main): 10 A ATO blade, Littelfuse 0287010.PXCN, and no larger: the power supply is rated 10 A
+  (2026-12-30; it was 15 A). Keep all the trains together to about 7.5 A, as a blade fuse should not carry more
+  than about 75% of its rating for long.
 - Off the board, the mains hot line to the power supply takes a 3 to 5 A time-delay 10 x 38 mm fuse.
 
 ## Track current and the Motor Control tiles
@@ -119,7 +121,7 @@ Before trusting it unattended:
 2. Check the Safety off: set it to a few minutes, turn a track on, unplug the hub, and confirm the track goes off.
 3. Check each output with a meter before connecting track.
 
-## Checks (2026-12-28)
+## Checks (2026-12-28, and again 2026-12-30)
 
 ERC: 0 errors, 0 warnings. DRC: 0 violations, 0 unconnected pads, 0 schematic parity issues. The wire openings
 of every terminal block face the nearest board edge (checked in KiCad's 3D view).

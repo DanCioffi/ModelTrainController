@@ -33,7 +33,7 @@ parts = [
   ("J2", "Connector:Screw_Terminal_01x02", "SHELLY PWR", FP_TB2, "Phoenix Contact", "1715721", {"1": "GND", "2": "V+"}),
   ("J3", "Connector:Screw_Terminal_01x05", "SHELLY O1-O5", FP_TB5, "Phoenix Contact", "1715750",
    {"1": "O1", "2": "O2", "3": "O3", "4": "O4", "5": "O5"}),
-  ("F6", "Device:Fuse", "15A ATO", FP_FUSE, "Littelfuse", "178.6165.0002 + 0287015.PXCN", {"1": "VIN+", "2": "V+"}),
+  ("F6", "Device:Fuse", "10A ATO", FP_FUSE, "Littelfuse", "178.6165.0002 + 0287010.PXCN", {"1": "VIN+", "2": "V+"}),
 ]
 for n in range(1, 6):
   parts += [
@@ -149,7 +149,7 @@ place_symbol("H1", 76.2, 81.28)
 place_symbol("H2", 88.9, 81.28)
 place_symbol("H3", 76.2, 93.98)
 place_symbol("H4", 88.9, 93.98)
-text("J1: motor supply, 12-24 V DC, about 10 A for four trains.\n"
+text("J1: motor supply, 12-24 V DC, 10 A.\n"
      "J2: + and GND of the Shelly Pro RGBWW PM.\n"
      "J3: Shelly O1-O5. Each output switches its track's\n"
      "center rail to GND (low-side PWM). Profile: Lights x5.", 25.4, 134.62)
@@ -353,17 +353,18 @@ silk("SHELLY OUTPUTS", 106.5, 81.9, 1.3)
 silk("MODEL TRAIN CONTROLLER - SHELLY PRO RGBWW TRACK BOARD 1.0", 100, 43.5, 1.5)
 silk("2 OZ CU  1.6 MM FR4", 100, 46.5, 1.0)
 # Fuse ratings (the owner's request, 2026-12-28): beside each fuse, and in full in the free corner
-# right of J3. The track limit is the Shelly's 6 A an output; the main is its 16 A in all.
+# right of J3. The track limit is the Shelly's 6 A an output; the main is the owner's
+# power supply, 10 A (2026-12-30; it was 15 A, for the Shelly's 16 A in all).
 silk("FUSE RATINGS (ATO BLADE)", 142, 87.0, 1.2)
 silk("F1-F5 TRACKS: 3A, 5A MAX", 142, 89.6, 1.2)
-silk("F6 MAIN: 15A MAX", 142, 92.2, 1.2)
+silk("F6 MAIN: 10A MAX", 142, 92.2, 1.2)
 def right_of(ref):
   # Board-local x just right of a footprint's body, and the middle of its height, for a turned note.
   # The left is taken by the reference.
   bb = fps[ref].GetBoundingBox(False)
   return (round(pcbnew.ToMM(bb.GetRight()) - OX + 1.4, 2),
           round((pcbnew.ToMM(bb.GetTop()) + pcbnew.ToMM(bb.GetBottom())) / 2 - OY, 2))
-silk("15A MAX", *right_of("F6"), 1.2, 90)
+silk("10A MAX", *right_of("F6"), 1.2, 90)
 for n in range(1, 6):
   silk("3A (5A MAX)", *right_of("F%d" % n), 1.2, 90)
 
