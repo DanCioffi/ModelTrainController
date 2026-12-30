@@ -185,7 +185,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   before its red. No sensor, or being placed, every lamp is lit; master off, the railroad's are red and the road's green. Since 2.4.6 (2026-12-30)
   it is a dispatcher's panel: `drawBoard` redraws the drawing, still black on white in File Manager, as white track on black,
   and a named stretch is lit only while its track is on (green) or waiting (amber). Boxes on the map and its dashboard show
-  or hide the labels and each type of signal there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. The map commands nothing. Its dashboard tile
+  or hide the labels and each type of signal there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. Since 2.4.7 (2026-12-30) names on
+  the map are the owner's own ("team track or staging track"), not the app's tracks', which only light a stretch if chosen; a
+  name is moved by dragging (`label`, `mapLabel`), and removing one never touches the drawn track. A stretch is lit by
+  colouring the panel's own white pixels (`light`, `centred`), never by a line over them, which wobbled. The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
   page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
   `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals

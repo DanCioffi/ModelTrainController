@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.6, also in appVersion() below. The driver has its own number.
+ * Version 2.4.7, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -60,6 +60,7 @@ mappings {
   path("/map/signal") { action: [POST: "mapSignal"] }
   path("/map/name") { action: [POST: "mapName"] }
   path("/map/forget") { action: [POST: "mapForget"] }
+  path("/map/label") { action: [POST: "mapLabel"] }
   path("/map/show") { action: [POST: "mapShow"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
@@ -68,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.6"
+  return "2.4.7"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2236,7 +2237,7 @@ private void mapPageSection() {
     String token = atomicState.accessToken
     if (token) {
       paragraph "<a href='/apps/api/" + app.id + "/map?access_token=" + token + "' target='_blank'><b>Open the map</b></a> " +
-                "to put the sensors and signals in their places, choose the sensor each signal follows, and name the tracks. On its dashboard the map can only be looked at."
+                "to put the sensors, signals and names in their places, choose the sensor each signal follows, and name the tracks as you like. On its dashboard the map can only be looked at."
     } else {
       paragraph "Turn on OAuth for Model Train Controller in Apps Code to use the map."
     }
@@ -2338,7 +2339,7 @@ private String mapJson() {
   List stretches = mapSections().collect { s ->
     Integer n = tracks.find { it.toString() == s.track?.toString() }
     Map next = n == null ? null : nextChange(n)
-    [id: s.id, name: s.name, track: n, path: s.path, phase: n == null ? null : phase(n),
+    [id: s.id, name: s.name, track: n, path: s.path, label: s.label, phase: n == null ? null : phase(n),
      left: next ? (next.at as Long) - now() : null, to: next?.to]
   }
   return groovy.json.JsonOutput.toJson([master: master, dots: mapDots(master), signals: mapSignals(), sections: stretches, hidden: mapHidden(),
@@ -2459,8 +2460,21 @@ def mapName() {
   int next = 1
   stretches.each { next = Math.max(next, (it.id as Integer) + 1) }
   Map changed = [id: old ? old.id : next, name: name.take(60), track: track, path: path]
+  if (old?.label) changed.label = old.label
   atomicState.mapSections = old ? stretches.collect { it.id.toString() == id ? changed : it } : stretches + [changed]
   log.info "Layout map: ${changed.name} ${old ? 'changed' : 'added'}"
+  return mapAnswer()
+}
+
+// A name moved away from the middle of its stretch of track (2026-12-30: "I need to be able to move the displayed label"),
+// or, with no place sent, put back there.
+def mapLabel() {
+  if (!mapSections().any { it.id.toString() == params.id }) return mapRefused("No such stretch of track")
+  List point = params.at ? mapPoint(params.at as String, 2500) : null
+  if (params.at && point == null) return mapRefused("Not a place on the map")
+  atomicState.mapSections = mapSections().collect {
+    it.id.toString() == params.id ? it.findAll { k, v -> k != "label" } + (point ? [label: point] : [:]) : it
+  }
   return mapAnswer()
 }
 
@@ -2509,18 +2523,17 @@ private String mapHtml() {
   #show input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: #4c9bf0; cursor: pointer; }
   #room { flex: 1 1 0; min-height: 0; position: relative; }
   #stage { position: absolute; }
-  #picture, #board, #lines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #picture, #board { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
   /* The owner's drawing is only read, unless the browser will not let it be. */
   #picture { visibility: hidden; user-select: none; -webkit-user-drag: none; }
   #picture.plain { visibility: visible; filter: invert(1); }
-  #lines { overflow: visible; pointer-events: none; }
-  #lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .naming #stage { cursor: crosshair; }
   .label { position: absolute; transform: translate(-50%, -50%); padding: 3px 10px; border: 0; border-radius: 6px;
            min-height: 0; color: #fff; text-align: center; font-weight: 500; line-height: 1.25; white-space: nowrap;
            font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 3px #000; }
   .own .label { pointer-events: auto; }
-  .naming .label, .moving .label { pointer-events: none; opacity: .5; }
+  .naming .label { pointer-events: none; opacity: .5; }
+  .moving .label { cursor: grab; touch-action: none; }
   .dot { position: absolute; transform: translate(-50%, -50%); padding: 0; min-height: 0; border-radius: 50%;
          border: 2px solid #fff; font-weight: 700; line-height: 1; cursor: default; box-shadow: 0 0 0 2px #000; }
   .naming .dot { pointer-events: none; opacity: .5; }
@@ -2550,15 +2563,15 @@ private String mapHtml() {
 </head>
 <body>
 <div id="bar" hidden>
-  <button id="move" type="button" aria-pressed="false">Place sensors and signals</button>
+  <button id="move" type="button" aria-pressed="false">Place sensors, signals and names</button>
   <button id="nameit" type="button" aria-pressed="false">Name a track</button>
   <span id="hint" role="status"></span>
 </div>
 <form id="form" hidden>
   <label>Name <input id="title" maxlength="60" autocomplete="off"></label>
-  <label>Shows the state of <select id="track"></select></label>
+  <label>Its color follows <select id="track"></select></label>
   <button class="main" type="submit">Save</button>
-  <button id="remove" type="button">Remove</button>
+  <button id="remove" type="button">Remove this name</button>
   <button id="cancel" type="button">Cancel</button>
 </form>
 <form id="signalform" hidden>
@@ -2574,7 +2587,6 @@ private String mapHtml() {
 <div id="room"><div id="stage">
   <img id="picture" alt="Drawing of the train layout" draggable="false">
   <canvas id="board" aria-hidden="true"></canvas>
-  <svg id="lines" preserveAspectRatio="none" aria-hidden="true"></svg>
   <div id="edge"></div>
   <div id="marks"></div>
 </div><p id="missing" hidden>The drawing MAP_PICTURE could not be shown. Upload it to the hub under Settings, File Manager,
@@ -2595,7 +2607,7 @@ private String mapHtml() {
   var ends = [], route = null, editing = null, dragging = null, failed = "";
   var newsUntil = 0, changes = 0, grid = null, chosen = null;
   function $(id) { return document.getElementById(id); }
-  var picture = $("picture"), stage = $("stage"), marks = $("marks"), lines = $("lines"), tray = $("tray");
+  var picture = $("picture"), stage = $("stage"), marks = $("marks"), tray = $("tray");
 
   // --- The signals
   // Each kind's name, its size as a part of the map's width, its picture, and its lamps: across, down, size, colour and
@@ -2866,13 +2878,110 @@ private String mapHtml() {
     return ["TRACK_BLUE", "Off"];
   }
 
-  function line(path, colour, width) {
-    var p = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    var w = stage.clientWidth, h = stage.clientHeight;
-    p.setAttribute("points", points(path).map(function (q) { return q[0] / ALL * w + "," + q[1] / ALL * h; }).join(" "));
-    p.style.stroke = colour;
-    p.style.strokeWidth = width + "px";
-    lines.appendChild(p);
+  // --- Lighting the track
+  // A stretch is lit by colouring the panel's own track, not by a line laid over it, which wobbled beside it (the owner,
+  // 2026-12-30: "I also want the colored track to overlay the existing track"). The way saved for it is only rough, so it
+  // is first moved to the middle of the track, and the colour then goes no further than the white does.
+  var panel = null, painted = "", centres = {};
+
+  function centred(path) {
+    if (centres[path]) return centres[path];
+    var W = panel.W, H = panel.H, deep = panel.deep, list = [], i, k, pass;
+    var rough = points(path).map(function (q) { return [q[0] / ALL * W, q[1] / ALL * H]; });
+    rough.forEach(function (q, n) {
+      if (!n) { list.push(q); return; }
+      var from = rough[n - 1], steps = Math.max(1, Math.round(Math.hypot(q[0] - from[0], q[1] - from[1]) / 3));
+      for (k = 1; k <= steps; k++) list.push([from[0] + (q[0] - from[0]) * k / steps, from[1] + (q[1] - from[1]) * k / steps]);
+    });
+    function depth(x, y) {
+      x = Math.max(0, Math.min(W - 1.01, x - 0.5));
+      y = Math.max(0, Math.min(H - 1.01, y - 0.5));
+      var a = Math.floor(x), b = Math.floor(y), at = b * W + a, u = x - a, v = y - b;
+      return (deep[at] * (1 - u) + deep[at + 1] * u) * (1 - v) + (deep[at + W] * (1 - u) + deep[at + W + 1] * u) * v;
+    }
+    // The average of each with its neighbours, as many on one side as the other.
+    function smooth(values, reach) {
+      return values.map(function (value, n) {
+        var span = Math.min(reach, n, values.length - 1 - n), sum = 0;
+        for (var m = n - span; m <= n + span; m++) sum += values[m];
+        return sum / (2 * span + 1);
+      });
+    }
+    // Where two tracks meet, the white is wider than one and its middle is neither's. Those places are left out, and the
+    // curve carried over them from the track on either side.
+    var wide = [];
+    for (pass = 0; pass < 3; pass++) {
+      var sides = list.map(function (q, n) {
+        var a = list[Math.max(0, n - 3)], b = list[Math.min(list.length - 1, n + 3)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+      });
+      var most = [], offs = list.map(function (q, n) {
+        var best = 0, score = -1;
+        most[n] = 0;
+        for (var t = -7; t <= 7; t += 0.5) {
+          var here = depth(q[0] + sides[n][0] * t, q[1] + sides[n][1] * t);
+          if (here > most[n]) most[n] = here;
+          if (here - 0.15 * Math.abs(t) > score) { score = here - 0.15 * Math.abs(t); best = t; }
+        }
+        return best;
+      });
+      if (!pass) {
+        var usual = most.slice().sort(function (a, b) { return a - b; })[Math.floor(most.length / 2)];
+        most.forEach(function (d, n) { if (d > usual + 1.2) for (k = n - 4; k <= n + 4; k++) wide[k] = true; });
+      }
+      offs = smooth(offs.map(function (off, n) { return wide[n] ? 0 : off; }), 1);
+      list = list.map(function (q, n) { return wide[n] ? q : [q[0] + sides[n][0] * offs[n], q[1] + sides[n][1] * offs[n]]; });
+    }
+    for (var start = 0; start < list.length;) {
+      var end = start;
+      while (end < list.length && !!wide[end] === !!wide[start]) end++;
+      if (!wide[start]) even(start, end, 3);
+      else if (start < 5 || end > list.length - 5 || !carry(start - 1, end)) even(start, end, 8);
+      start = end;
+    }
+    function even(from, to, reach) {
+      var part = list.slice(from, to), xs = smooth(part.map(function (q) { return q[0]; }), reach), ys = smooth(part.map(function (q) { return q[1]; }), reach);
+      xs.forEach(function (x, n) { list[from + n] = [x, ys[n]]; });
+    }
+    // From one point to another, leaving and arriving the way the track lies there; not if that strays from the rough way.
+    function carry(from, to) {
+      var a = list[from], b = list[to], long = Math.hypot(b[0] - a[0], b[1] - a[1]), curve = [];
+      function way(p, q) { var l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / l * long, (q[1] - p[1]) / l * long]; }
+      var out = way(list[from - 4], a), into = way(b, list[to + 4]);
+      for (var n = from + 1; n < to; n++) {
+        var t = (n - from) / (to - from), t2 = t * t, t3 = t2 * t;
+        var at = [0, 1].map(function (c) {
+          return (2 * t3 - 3 * t2 + 1) * a[c] + (t3 - 2 * t2 + t) * out[c] + (3 * t2 - 2 * t3) * b[c] + (t3 - t2) * into[c];
+        });
+        if (Math.hypot(at[0] - list[n][0], at[1] - list[n][1]) > 12) return false;
+        curve.push(at);
+      }
+      curve.forEach(function (at, n) { list[from + 1 + n] = at; });
+      return true;
+    }
+    return centres[path] = list;
+  }
+
+  // Each is a path and its colour.
+  function light(stretches) {
+    var key = JSON.stringify(stretches), board = $("board"), context = board.getContext("2d");
+    if (key === painted) return;
+    painted = key;
+    context.globalCompositeOperation = "source-over";
+    context.clearRect(0, 0, board.width, board.height);
+    if (panel) {
+      context.drawImage(panel.white, 0, 0);
+      context.globalCompositeOperation = "source-atop";
+    }
+    context.lineWidth = board.width * 0.0136;
+    context.lineJoin = "round";
+    stretches.forEach(function (stretch) {
+      context.strokeStyle = stretch[1];
+      context.beginPath();
+      (panel ? centred(stretch[0]) : points(stretch[0]).map(function (q) { return [q[0] / ALL * board.width, q[1] / ALL * board.height]; }))
+        .forEach(function (q) { context.lineTo(q[0], q[1]); });
+      context.stroke();
+    });
   }
 
   // A lamp and its number's colour: green while lit, then orange going out to dark.
@@ -2887,17 +2996,15 @@ private String mapHtml() {
     if (dragging) return;
     // Redrawing takes the focus with it, so a dot being moved by the arrow keys is given it back.
     var focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
-    var w = stage.clientWidth, thick = Math.max(4, w * 0.0145), size = Math.max(24, w * 0.032);
+    var w = stage.clientWidth, lit = [], size = Math.max(24, w * 0.032);
     document.body.className = (own ? "own " : "") + (mode === "name" ? "naming" : mode === "move" ? "moving" : "");
     drawBoxes();
     marks.textContent = "";
-    lines.textContent = "";
-    lines.setAttribute("viewBox", "0 0 " + (w || 1) + " " + (stage.clientHeight || 1));
 
     state.sections.forEach(function (section) {
       if (editing && editing.id === section.id) return;
-      var how = look(section), at = middle(points(section.path));
-      if (how[2]) line(section.path, how[2], thick);
+      var how = look(section), at = section.label || middle(points(section.path));
+      if (how[2]) lit.push([section.path, how[2]]);
       if (hidden("labels")) return;
       var label = document.createElement(own ? "button" : "div");
       label.className = "label";
@@ -2907,13 +3014,19 @@ private String mapHtml() {
       label.style.fontSize = Math.max(15, Math.min(26, w * 0.022)) + "px";
       if (own) {
         label.type = "button";
-        label.title = "Change or remove " + section.name;
+        label.title = mode === "move" ? "Drag to move " + section.name : "Change or remove " + section.name;
         label.onclick = function () { if (!mode) edit(section); };
+        label.onpointerdown = function (event) { lift(event, label, function (at) { putLabel(section, at); }); };
+        label.onkeydown = function (event) {
+          if (mode === "move" && event.key === "Delete") putLabel(section, null);
+          else nudge(event, at, function (to) { putLabel(section, to); });
+        };
       }
       place(label, at[0], at[1]);
       marks.appendChild(label);
     });
-    if (route) line(route, "#e060f0", thick * 1.2);
+    if (route) lit.push([route, "#e060f0"]);
+    light(lit);
     ends.forEach(function (end) {
       var mark = document.createElement("div");
       mark.className = "end";
@@ -3028,6 +3141,13 @@ private String mapHtml() {
     ask("/place", "POST", "&id=" + dot.id + (at ? "&at=" + at.join(",") : "")).catch(trouble);
   }
 
+  // Taken off the map, a name goes back to the middle of its track: only Remove this name takes it away.
+  function putLabel(section, at) {
+    section.label = at;
+    draw();
+    ask("/label", "POST", "&id=" + section.id + (at ? "&at=" + at.join(",") : "")).catch(trouble);
+  }
+
   // done is given the place it was let go, or null if that is off the map; click is for a press that never moved.
   function lift(event, button, done, click) {
     if (mode !== "move" || dragging || event.button > 0) return;
@@ -3119,18 +3239,25 @@ private String mapHtml() {
   // The panel: the drawing's track as plain white lines, taken in from each side so that tracks side by side stay apart
   // and the drawing's stray hairlines go.
   function drawBoard() {
+    var CLOSE = 5, IN = 4, board = $("board");
+    centres = {};
+    painted = "none";
     try {
-      var CLOSE = 5, IN = 4, read = readTrack(1400, 1800, CLOSE), board = $("board");
-      board.width = read.W;
-      board.height = read.H;
-      var context = board.getContext("2d"), white = context.createImageData(read.W, read.H);
+      var read = readTrack(1400, 1800, CLOSE), canvas = document.createElement("canvas");
+      canvas.width = board.width = read.W;
+      canvas.height = board.height = read.H;
+      var context = canvas.getContext("2d"), white = context.createImageData(read.W, read.H);
       for (var i = 0; i < read.deep.length; i++) {
         white.data[i * 4] = white.data[i * 4 + 1] = white.data[i * 4 + 2] = 255;
         white.data[i * 4 + 3] = 255 * Math.max(0, Math.min(1, read.deep[i] - CLOSE - IN + 0.5));
       }
       context.putImageData(white, 0, 0);
+      panel = { W: read.W, H: read.H, deep: read.deep, white: canvas };
       picture.className = "";
     } catch (e) {
+      panel = null;
+      board.width = 1400;
+      board.height = Math.round(1400 * picture.naturalHeight / picture.naturalWidth);
       picture.className = "plain";
     }
   }
@@ -3224,7 +3351,7 @@ private String mapHtml() {
     tray.hidden = mode !== "move";
     $("move").setAttribute("aria-pressed", mode === "move");
     $("nameit").setAttribute("aria-pressed", mode === "name");
-    hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. Click the button again when done." :
+    hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. A name taken outside goes back to its track. Click the button again when done." :
          mode === "name" ? "Click where the track starts." : "Click a track's name to change it, or a signal to choose its sensor.");
     draw();
     fit();
@@ -3235,7 +3362,7 @@ private String mapHtml() {
   function form(section) {
     var list = $("track");
     list.textContent = "";
-    [{ n: "", name: "No track, only a name" }].concat(state.tracks).forEach(function (track) {
+    [{ n: "", name: "Nothing, it stays white" }].concat(state.tracks).forEach(function (track) {
       var option = document.createElement("option");
       option.value = track.n;
       option.textContent = track.name;
@@ -3253,7 +3380,7 @@ private String mapHtml() {
     setMode("");
     editing = section;
     route = section.path;
-    hint("Change its name or its track, then Save.");
+    hint("Change its name, or the track in the app that lights it, then Save.");
     form(section);
   }
 
@@ -3296,13 +3423,9 @@ private String mapHtml() {
     }
   });
 
-  // The choice of a track fills in its name, if none has been typed.
-  $("track").onchange = function () {
-    if (!$("title").value.trim() && this.value) $("title").value = this.options[this.selectedIndex].textContent;
-  };
   $("cancel").onclick = function () { setMode(mode); };
   $("remove").onclick = function () {
-    if (!editing || !window.confirm("Remove " + editing.name + " from the map?")) return;
+    if (!editing || !window.confirm("Remove the name " + editing.name + "? The track itself stays on the map.")) return;
     ask("/forget", "POST", "&id=" + editing.id).then(function () { setMode(""); }).catch(trouble);
   };
   $("form").onsubmit = function (event) {
