@@ -182,7 +182,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   lamps level for stop, at 45 degrees up to the right for approach, upright for clear. Since 2.4.5 (2026-12-30) each head
   follows a sensor's dot (`sensors`, one a head, with `red` and `yellow` seconds), worked out in the page (`aspect`) from
   `s3_began1` and `s3_seen1`, so no hub timer: red for the train and a while after, yellow, then green; a road's yellow comes
-  before its red. No sensor, or being placed, every lamp is lit; master off, the railroad's are red and the road's green. The map commands nothing. Its dashboard tile
+  before its red. No sensor, or being placed, every lamp is lit; master off, the railroad's are red and the road's green. Since 2.4.6 (2026-12-30)
+  it is a dispatcher's panel: `drawBoard` redraws the drawing, still black on white in File Manager, as white track on black,
+  and a named stretch is lit only while its track is on (green) or waiting (amber). Boxes on the map and its dashboard show
+  or hide the labels and each type of signal there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
   page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
   `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals

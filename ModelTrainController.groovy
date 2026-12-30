@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.5, also in appVersion() below. The driver has its own number.
+ * Version 2.4.6, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -60,6 +60,7 @@ mappings {
   path("/map/signal") { action: [POST: "mapSignal"] }
   path("/map/name") { action: [POST: "mapName"] }
   path("/map/forget") { action: [POST: "mapForget"] }
+  path("/map/show") { action: [POST: "mapShow"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -67,7 +68,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.5"
+  return "2.4.6"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2208,9 +2209,10 @@ private boolean mapPictureNamed() {
 private void mapPageSection() {
   section("<b>Layout Map</b>") {
     paragraph "A drawing of your layout with a dot for each sensor. A dot is green while a train is over its sensor and " +
-              "fades from orange for 30 seconds after, so you can see where the train is and which way it is going."
+              "fades from orange for 30 seconds after, so you can see where the train is and which way it is going. Boxes on the " +
+              "map show or hide the track labels and each type of signal, there and on its dashboard alike."
     input(name: "mapPicture", type: "text", title: "File name of the drawing in the hub's File Manager",
-          description: "A PNG, JPG or SVG on a white background. Upload it under Settings, File Manager",
+          description: "A PNG, JPG or SVG on a white background, which the map turns into white track on black. Upload it under Settings, File Manager",
           defaultValue: "layout.png", required: false, submitOnChange: true)
     if (!mapPictureNamed()) {
       paragraph "<b>That file name cannot be used.</b> Use letters, numbers, dots, dashes and underscores only."
@@ -2339,7 +2341,7 @@ private String mapJson() {
     [id: s.id, name: s.name, track: n, path: s.path, phase: n == null ? null : phase(n),
      left: next ? (next.at as Long) - now() : null, to: next?.to]
   }
-  return groovy.json.JsonOutput.toJson([master: master, dots: mapDots(master), signals: mapSignals(), sections: stretches,
+  return groovy.json.JsonOutput.toJson([master: master, dots: mapDots(master), signals: mapSignals(), sections: stretches, hidden: mapHidden(),
                                        tracks: tracks.collect { [n: it, name: trackName(it)] }])
 }
 
@@ -2462,6 +2464,19 @@ def mapName() {
   return mapAnswer()
 }
 
+// What the map leaves out: "labels", and kinds of signal (2026-12-30: "a checkbox to display labels, & signals by type").
+// Kept here rather than in the browser, so that the map's page and its dashboard always show the same.
+private List mapHidden() {
+  return (atomicState.mapHidden ?: []) as List
+}
+
+def mapShow() {
+  String what = params.what
+  if (what != "labels" && !mapSignalKinds().containsKey(what)) return mapRefused("Nothing of that kind on the map")
+  atomicState.mapHidden = mapHidden().findAll { it != what } + (params.on == "1" ? [] : [what])
+  return mapAnswer()
+}
+
 def mapForget() {
   atomicState.mapSections = mapSections().findAll { it.id.toString() != params.id }
   return mapAnswer()
@@ -2476,39 +2491,45 @@ private String mapHtml() {
 <title>Layout Map</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; overflow: hidden; background: #fff; color: #222;
-               font-family: Roboto, Arial, sans-serif; font-size: 14px; }
+  /* A dispatcher's panel: white track on black (the owner, 2026-12-30), with the lettering larger to match. */
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #000; color: #f1f3f5; color-scheme: dark;
+               font-family: Roboto, Arial, sans-serif; font-size: 18px; }
   body { display: flex; flex-direction: column; }
   [hidden] { display: none !important; }
-  #bar, #form, #signalform, #tray { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px;
-                       margin: 0; background: #eef1f5; border-bottom: 1px solid #cdd3db; }
-  button, input, select { font: inherit; min-height: 36px; padding: 4px 12px; border: 1px solid #8a94a3;
-                          border-radius: 6px; background: #fff; color: #222; }
+  #bar, #form, #signalform, #tray { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px;
+                       margin: 0; background: #1a1d22; border-bottom: 1px solid #434a54; }
+  button, input, select { font: inherit; min-height: 40px; padding: 4px 12px; border: 1px solid #7b8593;
+                          border-radius: 6px; background: #2a2f37; color: #f1f3f5; }
   button { cursor: pointer; }
-  button[aria-pressed=true], button.main { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
-  :focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+  button[aria-pressed=true], button.main { background: #1f66b8; border-color: #6aa9ee; color: #fff; }
+  :focus-visible { outline: 3px solid #7cb8ff; outline-offset: 2px; }
   #hint { flex: 1 1 200px; }
+  #show { flex: none; display: flex; flex-wrap: wrap; gap: 0 18px; padding: 4px 10px; margin: 0; border: 0; }
+  #show label { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; cursor: pointer; }
+  #show input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: #4c9bf0; cursor: pointer; }
   #room { flex: 1 1 0; min-height: 0; position: relative; }
   #stage { position: absolute; }
-  #picture, #lines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-  #picture { user-select: none; -webkit-user-drag: none; }
+  #picture, #board, #lines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  /* The owner's drawing is only read, unless the browser will not let it be. */
+  #picture { visibility: hidden; user-select: none; -webkit-user-drag: none; }
+  #picture.plain { visibility: visible; filter: invert(1); }
   #lines { overflow: visible; pointer-events: none; }
-  #lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+  #lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; }
   .naming #stage { cursor: crosshair; }
-  .label { position: absolute; transform: translate(-50%, -50%); padding: 2px 7px; border: 0; border-radius: 10px;
+  .label { position: absolute; transform: translate(-50%, -50%); padding: 3px 10px; border: 0; border-radius: 6px;
            min-height: 0; color: #fff; text-align: center; font-weight: 500; line-height: 1.25; white-space: nowrap;
-           font-variant-numeric: tabular-nums; pointer-events: none; }
+           font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 3px #000; }
   .own .label { pointer-events: auto; }
   .naming .label, .moving .label { pointer-events: none; opacity: .5; }
   .dot { position: absolute; transform: translate(-50%, -50%); padding: 0; min-height: 0; border-radius: 50%;
-         border: 2px solid #222; background: #fff; color: #111; font-weight: 700; line-height: 1; cursor: default; }
+         border: 2px solid #fff; font-weight: 700; line-height: 1; cursor: default; box-shadow: 0 0 0 2px #000; }
   .naming .dot { pointer-events: none; opacity: .5; }
   .moving .dot { cursor: grab; touch-action: none; }
-  .dot.on { box-shadow: 0 0 0 4px rgba(46, 158, 79, .45); }
-  .dot.last { border-color: #c2410c; border-width: 3px; }
-  #tray { min-height: 60px; border-top: 1px solid #cdd3db; border-bottom: 0; }
+  .dot.last { border-color: #fb923c; border-width: 3px; }
+  .dot.on { box-shadow: 0 0 0 5px rgba(74, 222, 128, .55); }
+  #tray { min-height: 60px; border-top: 1px solid #434a54; border-bottom: 0; }
   #tray .dot { position: static; transform: none; flex: none; }
-  #tray span { display: inline-flex; align-items: center; gap: 5px; }
+  #tray span { display: inline-flex; align-items: center; gap: 6px; }
   /* A signal lies the way its owner turned it. */
   .signal { position: absolute; padding: 0; min-height: 0; border: 0; border-radius: 3px; background: none; cursor: default; }
   .signal svg { display: block; width: 100%; height: 100%; pointer-events: none; }
@@ -2516,15 +2537,14 @@ private String mapHtml() {
   .moving .signal { cursor: grab; touch-action: none; }
   #tray .signal { position: static; flex: none; }
   .own:not(.naming):not(.moving) .signal { cursor: pointer; }
-  .signal.chosen { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+  .signal.chosen { outline: 3px solid #7cb8ff; outline-offset: 2px; }
   #tray b { flex: 1 0 100%; font-weight: 500; }
   /* How far out things may be put, shown while they are being placed. */
-  #edge { position: absolute; border: 2px dashed #9aa5b4; border-radius: 8px; pointer-events: none; }
+  #edge { position: absolute; border: 2px dashed #7b8593; border-radius: 8px; pointer-events: none; }
   body:not(.moving) #edge { display: none; }
-  .end { position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%;
-         background: #7c2d92; border: 2px solid #fff; pointer-events: none; }
-  #news { flex: none; min-height: 22px; padding: 2px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis;
-          white-space: nowrap; }
+  .end { position: absolute; width: 18px; height: 18px; transform: translate(-50%, -50%); border-radius: 50%;
+         background: #a21caf; border: 2px solid #fff; pointer-events: none; }
+  #news { flex: none; min-height: 30px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #missing { padding: 20px; }
 </style>
 </head>
@@ -2550,8 +2570,10 @@ private String mapHtml() {
   <button class="main" type="submit">Save</button>
   <button id="signalcancel" type="button">Cancel</button>
 </form>
+<fieldset id="show" aria-label="Show on the map"></fieldset>
 <div id="room"><div id="stage">
   <img id="picture" alt="Drawing of the train layout" draggable="false">
+  <canvas id="board" aria-hidden="true"></canvas>
   <svg id="lines" preserveAspectRatio="none" aria-hidden="true"></svg>
   <div id="edge"></div>
   <div id="marks"></div>
@@ -2581,25 +2603,25 @@ private String mapHtml() {
   // the ground (2026-12-29). A round head's art is only its post or bridge: roundLamps gives it the rest.
   var KINDS = {
     bridge: { name: "2-track signal bridge", wide: 0.085, high: 0.034, box: "0 0 100 40",
-      art: "<path d='M6 40V8H94V40' fill='none' stroke='#222' stroke-width='6'/><path d='M6 16H94' stroke='#222' stroke-width='3'/>" +
+      art: "<path d='M6 40V8H94V40' fill='none' stroke='#c9d0d8' stroke-width='6'/><path d='M6 16H94' stroke='#c9d0d8' stroke-width='3'/>" +
            "<rect x='22' y='2' width='16' height='32' rx='5' fill='#111' stroke='#fff'/><rect x='62' y='2' width='16' height='32' rx='5' fill='#111' stroke='#fff'/>",
       lamps: [[30, 11, 5, "g", 0], [30, 25, 5, "r", 0], [70, 11, 5, "g", 1], [70, 25, 5, "r", 1]] },
     stand: { name: "1-track signal stand", wide: 0.02, high: 0.05, box: "0 0 24 60",
-      art: "<path d='M12 30V58M4 57H20' stroke='#222' stroke-width='5'/><rect x='3' y='1' width='18' height='37' rx='6' fill='#111' stroke='#fff'/>",
+      art: "<path d='M12 30V58M4 57H20' stroke='#c9d0d8' stroke-width='5'/><rect x='3' y='1' width='18' height='37' rx='6' fill='#111' stroke='#fff'/>",
       lamps: [[12, 8, 4.5, "g", 0], [12, 19.5, 4.5, "y", 0], [12, 31, 4.5, "r", 0]] },
     dwarf: { name: "Dwarf signal", wide: 0.022, high: 0.026, box: "0 0 26 30",
-      art: "<path d='M1 28H25' stroke='#222' stroke-width='4'/><rect x='5' y='1' width='16' height='26' rx='6' fill='#111' stroke='#fff'/>",
+      art: "<path d='M1 28H25' stroke='#c9d0d8' stroke-width='4'/><rect x='5' y='1' width='16' height='26' rx='6' fill='#111' stroke='#fff'/>",
       lamps: [[13, 8, 4.5, "g", 0], [13, 20, 4.5, "r", 0]] },
     prrbridge: { name: "2-track signal bridge, Pennsylvania", wide: 0.09, high: 0.0495, box: "0 0 100 55", round: [[29, 21], [71, 21]],
-      art: "<path d='M4 55V18H96V55' fill='none' stroke='#222' stroke-width='6'/><path d='M4 27H96' stroke='#222' stroke-width='3'/>" },
+      art: "<path d='M4 55V18H96V55' fill='none' stroke='#c9d0d8' stroke-width='6'/><path d='M4 27H96' stroke='#c9d0d8' stroke-width='3'/>" },
     prrstand: { name: "1-track signal stand, Pennsylvania", wide: 0.036, high: 0.0594, box: "0 0 40 66", round: [[20, 20]],
-      art: "<path d='M20 38V64M10 63H30' stroke='#222' stroke-width='5'/>" },
+      art: "<path d='M20 38V64M10 63H30' stroke='#c9d0d8' stroke-width='5'/>" },
     // Road signals, in the yellow housing that tells them from the railroad's, with red at the top.
     traffic2: { name: "Traffic signal, red and green", road: true, wide: 0.0216, high: 0.0468, box: "0 0 24 52",
-      art: "<path d='M12 32V50M5 50H19' stroke='#222' stroke-width='4'/><rect x='3' y='1' width='18' height='32' rx='3' fill='#eab308' stroke='#222' stroke-width='1.5'/>",
+      art: "<path d='M12 32V50M5 50H19' stroke='#c9d0d8' stroke-width='4'/><rect x='3' y='1' width='18' height='32' rx='3' fill='#eab308' stroke='#222' stroke-width='1.5'/>",
       lamps: [[12, 10, 5.5, "r", 0], [12, 24, 5.5, "g", 0]] },
     traffic3: { name: "Traffic signal, red, yellow and green", road: true, wide: 0.0216, high: 0.0594, box: "0 0 24 66",
-      art: "<path d='M12 46V64M5 64H19' stroke='#222' stroke-width='4'/><rect x='3' y='1' width='18' height='46' rx='3' fill='#eab308' stroke='#222' stroke-width='1.5'/>",
+      art: "<path d='M12 46V64M5 64H19' stroke='#c9d0d8' stroke-width='4'/><rect x='3' y='1' width='18' height='46' rx='3' fill='#eab308' stroke='#222' stroke-width='1.5'/>",
       lamps: [[12, 10, 5.5, "r", 0], [12, 24, 5.5, "y", 0], [12, 38, 5.5, "g", 0]] }
   };
   // The Pennsylvania's three lamps in a row stand for the colours: the way each row runs from the head's middle lamp.
@@ -2659,6 +2681,7 @@ private String mapHtml() {
 
   function drawSignals() {
     state.signals.forEach(function (signal) {
+      if (hidden(signal.kind)) return;
       var button = signalButton(signal.kind, signal.turn, "signal" + signal.id,
         KINDS[signal.kind].heads > 1 ? [aspect(signal, 0), aspect(signal, 1)] : [aspect(signal, 0)]);
       if (chosen === signal.id) button.className += " chosen";
@@ -2677,6 +2700,43 @@ private String mapHtml() {
     });
   }
 
+  // --- What is shown: a box for the labels, and one for each type of signal there is on the map
+
+  // Short, so that they leave a small dashboard tile to the map.
+  var BOXES = { labels: "Labels", bridge: "Bridges", stand: "Stands", dwarf: "Dwarfs", prrbridge: "PRR bridges", prrstand: "PRR stands",
+                traffic2: "2-light traffic", traffic3: "3-light traffic" };
+
+  function hidden(what) { return state.hidden.indexOf(what) >= 0; }
+
+  function show(what, on) {
+    state.hidden = state.hidden.filter(function (other) { return other !== what; }).concat(on ? [] : [what]);
+    draw();
+    return ask("/show", "POST", "&what=" + what + "&on=" + (on ? 1 : 0)).catch(trouble);
+  }
+
+  function drawBoxes() {
+    var there = ["labels"].concat(Object.keys(KINDS).filter(function (kind) {
+      return state.signals.some(function (signal) { return signal.kind === kind; });
+    })), box = $("show");
+    if (box.dataset.has !== there.join()) {
+      box.dataset.has = there.join();
+      box.textContent = "";
+      there.forEach(function (what) {
+        var label = document.createElement("label"), tick = document.createElement("input");
+        tick.type = "checkbox";
+        label.title = what === "labels" ? "The names of the tracks" : KINDS[what].name;
+        tick.dataset.what = what;
+        tick.onchange = function () { show(what, tick.checked); };
+        label.appendChild(tick);
+        label.appendChild(document.createTextNode(BOXES[what]));
+        box.appendChild(label);
+      });
+      // The row may now be taller or shorter, which changes the room left for the map.
+      setTimeout(fit, 0);
+    }
+    Array.prototype.forEach.call(box.querySelectorAll("input"), function (tick) { tick.checked = !hidden(tick.dataset.what); });
+  }
+
   // One of each kind waits in the tray, and dragging it leaves another there.
   function traySignals() {
     var heading = document.createElement("b");
@@ -2685,7 +2745,13 @@ private String mapHtml() {
     tray.appendChild(heading);
     Object.keys(KINDS).forEach(function (kind) {
       var item = document.createElement("span"), button = signalButton(kind, null, "new" + kind);
-      function add(at) { if (at) ask("/signal", "POST", "&kind=" + kind + "&at=" + at.join(",") + "&turn=0").catch(trouble); }
+      function add(at) {
+        if (!at) return;
+        // One put on the map while its type is hidden would seem to vanish, so its box is ticked again.
+        (hidden(kind) ? show(kind, true) : Promise.resolve()).then(function () {
+          return ask("/signal", "POST", "&kind=" + kind + "&at=" + at.join(",") + "&turn=0");
+        }).catch(trouble);
+      }
       button.onpointerdown = function (event) { lift(event, button, add); };
       button.onkeydown = function (event) { nudge(event, null, add); };
       item.appendChild(button);
@@ -2789,12 +2855,14 @@ private String mapHtml() {
     return list[0];
   }
 
+  // The label's colour, what it says, and the colour the track itself is lit in, if any. It stays white until it has
+  // something to say: green while on, amber while waiting to go on.
   function look(section) {
     if (section.track == null) return ["#5b6472", ""];
     var time = section.left != null && section.to ? " " + clock(section.left - (Date.now() - received)) + " to " + section.to : "";
     if (!state.master) return ["#5b6472", "Master is off"];
-    if (section.phase === "running") return ["#237a3c", "On" + time];
-    if (section.phase === "delay" || section.phase === "resting") return ["#9a6700", "Off" + time];
+    if (section.phase === "running") return ["#1d7a3a", "On" + time, "#22c55e"];
+    if (section.phase === "delay" || section.phase === "resting") return ["#9a6700", "Off" + time, "#f5a80b"];
     return ["TRACK_BLUE", "Off"];
   }
 
@@ -2807,19 +2875,21 @@ private String mapHtml() {
     lines.appendChild(p);
   }
 
+  // A lamp and its number's colour: green while lit, then orange going out to dark.
   function dotColour(dot) {
-    if (dot.on) return "#4ade80";
-    if (dot.age == null || dot.age > FADE) return "#ffffff";
-    var part = Math.max(0, dot.age) / FADE;
-    return "rgb(255," + Math.round(140 + 115 * part) + "," + Math.round(40 + 215 * part) + ")";
+    if (dot.on) return ["#4ade80", "#000"];
+    var part = dot.age == null ? 1 : Math.min(1, Math.max(0, dot.age) / FADE);
+    return ["rgb(" + [[255, 32], [146, 38], [46, 48]].map(function (c) { return Math.round(c[0] + (c[1] - c[0]) * part); }).join(",") + ")",
+            part < 0.4 ? "#000" : "#fff"];
   }
 
   function draw() {
     if (dragging) return;
     // Redrawing takes the focus with it, so a dot being moved by the arrow keys is given it back.
     var focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
-    var w = stage.clientWidth, thick = Math.max(4, w * 0.013), size = Math.max(16, w * 0.024);
+    var w = stage.clientWidth, thick = Math.max(4, w * 0.0145), size = Math.max(24, w * 0.032);
     document.body.className = (own ? "own " : "") + (mode === "name" ? "naming" : mode === "move" ? "moving" : "");
+    drawBoxes();
     marks.textContent = "";
     lines.textContent = "";
     lines.setAttribute("viewBox", "0 0 " + (w || 1) + " " + (stage.clientHeight || 1));
@@ -2827,13 +2897,14 @@ private String mapHtml() {
     state.sections.forEach(function (section) {
       if (editing && editing.id === section.id) return;
       var how = look(section), at = middle(points(section.path));
-      line(section.path, how[0], thick);
+      if (how[2]) line(section.path, how[2], thick);
+      if (hidden("labels")) return;
       var label = document.createElement(own ? "button" : "div");
       label.className = "label";
       label.dataset.key = "section" + section.id;
       label.textContent = section.name + (how[1] ? ": " + how[1] : "");
       label.style.background = how[0];
-      label.style.fontSize = Math.max(10, Math.min(15, w * 0.014)) + "px";
+      label.style.fontSize = Math.max(15, Math.min(26, w * 0.022)) + "px";
       if (own) {
         label.type = "button";
         label.title = "Change or remove " + section.name;
@@ -2842,7 +2913,7 @@ private String mapHtml() {
       place(label, at[0], at[1]);
       marks.appendChild(label);
     });
-    if (route) line(route, "#7c2d92", thick * 1.2);
+    if (route) line(route, "#e060f0", thick * 1.2);
     ends.forEach(function (end) {
       var mark = document.createElement("div");
       mark.className = "end";
@@ -2871,9 +2942,11 @@ private String mapHtml() {
       button.textContent = dot.mark;
       button.title = dot.name;
       button.setAttribute("aria-label", "Sensor " + dot.mark + ", " + dot.name + (dot.on ? ", train here" : ""));
-      button.style.background = dotColour(dot);
+      var lamp = dotColour(dot);
+      button.style.background = lamp[0];
+      button.style.color = lamp[1];
       button.style.width = button.style.height = size + "px";
-      button.style.fontSize = size * (dot.mark.length > 2 ? 0.38 : 0.5) + "px";
+      button.style.fontSize = size * (dot.mark.length > 2 ? 0.42 : 0.58) + "px";
       button.onpointerdown = function (event) { lift(event, button, function (at) { put(dot, at); }); };
       button.onkeydown = function (event) { nudge(event, dot.at, function (at) { put(dot, at); }); };
       button.onclick = function () { if (!mode) news(dot.mark + ". " + dot.name + ", " + lately(dot)); };
@@ -3001,9 +3074,11 @@ private String mapHtml() {
   // in. The way is then found as a train would go: in short steps, each turning only a little, so that it runs straight
   // over a crossing and never turns back on itself at a switch.
 
-  function readGrid() {
-    var W = 540, H = Math.max(1, Math.round(W * picture.naturalHeight / picture.naturalWidth)), i, x, y;
-    if (H > 900) { W = Math.round(W * 900 / H); H = 900; }
+  // Its cells, W across and at most tallest down, with every gap up to twice close filled. deep is how far each cell is
+  // inside the track, plus close.
+  function readTrack(W, tallest, close) {
+    var H = Math.max(1, Math.round(W * picture.naturalHeight / picture.naturalWidth)), i, x, y;
+    if (H > tallest) { W = Math.round(W * tallest / H); H = tallest; }
     var canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -3027,14 +3102,37 @@ private String mapHtml() {
       }
       return d;
     }
-    // Out by three cells and back again: a circle or a hairline gap is filled, the space between two tracks is not.
+    // Out and back again: a circle or a hairline gap is filled, the space between two tracks is not.
     var out = distance(1);
-    for (i = 0; i < W * H; i++) track[i] = out[i] <= 3 ? 1 : 0;
-    var back = distance(0);
-    for (i = 0; i < W * H; i++) track[i] = back[i] > 3 ? 1 : 0;
-    var number = new Int32Array(W * H).fill(-1), cells = [];
-    for (i = 0; i < W * H; i++) if (track[i]) { number[i] = cells.length; cells.push(i); }
-    return { W: W, H: H, number: number, cells: cells, middle: distance(0) };
+    for (i = 0; i < W * H; i++) track[i] = out[i] <= close ? 1 : 0;
+    return { W: W, H: H, track: track, deep: distance(0), distance: distance };
+  }
+
+  function readGrid() {
+    var CLOSE = 3, read = readTrack(540, 900, CLOSE), track = read.track, count = read.W * read.H, i;
+    for (i = 0; i < count; i++) track[i] = read.deep[i] > CLOSE ? 1 : 0;
+    var number = new Int32Array(count).fill(-1), cells = [];
+    for (i = 0; i < count; i++) if (track[i]) { number[i] = cells.length; cells.push(i); }
+    return { W: read.W, H: read.H, number: number, cells: cells, middle: read.distance(0) };
+  }
+
+  // The panel: the drawing's track as plain white lines, taken in from each side so that tracks side by side stay apart
+  // and the drawing's stray hairlines go.
+  function drawBoard() {
+    try {
+      var CLOSE = 5, IN = 4, read = readTrack(1400, 1800, CLOSE), board = $("board");
+      board.width = read.W;
+      board.height = read.H;
+      var context = board.getContext("2d"), white = context.createImageData(read.W, read.H);
+      for (var i = 0; i < read.deep.length; i++) {
+        white.data[i * 4] = white.data[i * 4 + 1] = white.data[i * 4 + 2] = 255;
+        white.data[i * 4 + 3] = 255 * Math.max(0, Math.min(1, read.deep[i] - CLOSE - IN + 0.5));
+      }
+      context.putImageData(white, 0, 0);
+      picture.className = "";
+    } catch (e) {
+      picture.className = "plain";
+    }
   }
 
   // The middle of the track nearest to a click, or null if there is none near.
@@ -3245,7 +3343,7 @@ private String mapHtml() {
     } catch (e) {}
   }
 
-  picture.onload = function () { grid = null; fit(); };
+  picture.onload = function () { grid = null; drawBoard(); fit(); };
   picture.onerror = function () { stage.hidden = true; $("missing").hidden = false; $("bar").hidden = true; };
   window.addEventListener("resize", fit);
   $("bar").hidden = !own;
