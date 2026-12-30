@@ -179,7 +179,8 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
   stand, dwarf) are marks only, in `atomicState.mapSignals`, linked to nothing. The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), four tiles each way, where it can only be looked at;
-  changes are made on the page itself. The drawing is the owner's and stays out of the repository unless they say otherwise.
+  changes are made on the page itself. The drawing is `documents/layout.png`, cleaned up from
+  `documents/demolayout.pdf`, both in the repository at the owner's word (2026-12-29).
 
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts
