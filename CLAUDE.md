@@ -177,7 +177,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   ten-thousandths of the drawing). A stretch of track is named by clicking its start and end: the browser traces the way
   between them from the drawing's own pixels (`findWay`, steps that turn only a little, so it goes straight over crossings),
   saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
-  stand, dwarf) are marks only, in `atomicState.mapSignals`, linked to nothing. The map commands nothing. Its dashboard tile
+  stand, dwarf) are marks only, in `atomicState.mapSignals`, linked to nothing. 2.4.3 (2026-12-30) added road traffic signals
+  (`traffic2`, `traffic3`) and a bridge and stand with the Pennsylvania's round heads (`prrbridge`, `prrstand`), each head
+  showing a row of three white lamps the owner picks by clicking it when not placing (`shows`, a letter a head: h, d, v, b). The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
   page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
   `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals
