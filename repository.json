@@ -1,0 +1,13 @@
+{
+  "author": "Dan Cioffi",
+  "gitHubUrl": "https://github.com/DanCioffi",
+  "packages": [
+    {
+      "name": "Model Train Controller",
+      "category": "Convenience",
+      "location": "https://raw.githubusercontent.com/DanCioffi/ModelTrainController/main/packageManifest.json",
+      "description": "Runs model train tracks, accessories and sensors from one master switch, each on its own schedule, with dashboard tiles and a live layout map",
+      "tags": ["Tools & Utilities"]
+    }
+  ]
+}

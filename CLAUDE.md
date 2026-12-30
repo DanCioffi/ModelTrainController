@@ -286,6 +286,8 @@ It is published through Hubitat Package Manager (2026-12-15): `packageManifest.j
 the raw GitHub URLs of the app and its drivers, and the app's `definition()` has a matching `importUrl`. Keep the
 manifest up to date with every change: its `version` is the app's, `dateReleased` the day, and `releaseNotes` says
 what changed, so HPM offers the update. Its `id` values must never change, or HPM sees a different package.
+`repository.json` (2026-12-29) lists the package for HPM, added there as a custom repository, so that Match Up can find
+a copy that was pasted in by hand; the app is not in HPM's public list.
 
 Every change also adds a row to `documents/RevisionHistory.docx` (2026-12-16): its version, the day and one sentence
 saying what changed, with the "As of" line under the title brought up to date, in the same commit.
