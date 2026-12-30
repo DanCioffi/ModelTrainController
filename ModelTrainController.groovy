@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.7, also in appVersion() below. The driver has its own number.
+ * Version 2.4.8, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.7"
+  return "2.4.8"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2209,15 +2209,19 @@ private boolean mapPictureNamed() {
 
 private void mapPageSection() {
   section("<b>Layout Map</b>") {
-    paragraph "A drawing of your layout with a dot for each sensor. A dot is green while a train is over its sensor and " +
-              "fades from orange for 30 seconds after, so you can see where the train is and which way it is going. Boxes on the " +
-              "map show or hide the track labels and each type of signal, there and on its dashboard alike."
+    paragraph "A drawing of your layout, with your own names for its tracks and pictures of its signals. Boxes on the map " +
+              "show or hide the names and each type of signal, there and on its dashboard alike."
     input(name: "mapPicture", type: "text", title: "File name of the drawing in the hub's File Manager",
           description: "A PNG, JPG or SVG on a white background, which the map turns into white track on black. Upload it under Settings, File Manager",
           defaultValue: "layout.png", required: false, submitOnChange: true)
     if (!mapPictureNamed()) {
       paragraph "<b>That file name cannot be used.</b> Use letters, numbers, dots, dashes and underscores only."
     }
+    // Off unless asked for (2026-12-30: "remove all sensor fields/buttons/stuff ... I don't need it yet"). Places and choices
+    // already made are kept.
+    input(name: "mapSensors", type: "bool", title: "Show sensors on the map",
+          description: "A dot for each sensor, green while a train is over it and fading for 30 seconds after, and signals that follow them",
+          defaultValue: false, submitOnChange: true)
     // Its own, not the trains' (2026-12-29: "I need a seperate dashboard for the layout map"); in 2.4.1 it went on theirs.
     input(name: "layoutMap", type: "bool", title: "Give the map a dashboard of its own",
           defaultValue: false, submitOnChange: true)
@@ -2237,7 +2241,7 @@ private void mapPageSection() {
     String token = atomicState.accessToken
     if (token) {
       paragraph "<a href='/apps/api/" + app.id + "/map?access_token=" + token + "' target='_blank'><b>Open the map</b></a> " +
-                "to put the sensors, signals and names in their places, choose the sensor each signal follows, and name the tracks as you like. On its dashboard the map can only be looked at."
+                "to name the tracks and put the names and signals" + (settings.mapSensors ? ", and the sensors," : "") + " in their places. On its dashboard the map can only be looked at."
     } else {
       paragraph "Turn on OAuth for Model Train Controller in Apps Code to use the map."
     }
@@ -2342,7 +2346,7 @@ private String mapJson() {
     [id: s.id, name: s.name, track: n, path: s.path, label: s.label, phase: n == null ? null : phase(n),
      left: next ? (next.at as Long) - now() : null, to: next?.to]
   }
-  return groovy.json.JsonOutput.toJson([master: master, dots: mapDots(master), signals: mapSignals(), sections: stretches, hidden: mapHidden(),
+  return groovy.json.JsonOutput.toJson([master: master, sensors: settings.mapSensors == true, dots: settings.mapSensors ? mapDots(master) : [], signals: mapSignals(), sections: stretches, hidden: mapHidden(),
                                        tracks: tracks.collect { [n: it, name: trackName(it)] }])
 }
 
@@ -2533,10 +2537,10 @@ private String mapHtml() {
            font-variant-numeric: tabular-nums; pointer-events: none; box-shadow: 0 0 0 3px #000; }
   .own .label { pointer-events: auto; }
   .naming .label { pointer-events: none; opacity: .5; }
-  .moving .label { cursor: grab; touch-action: none; }
+  .own:not(.naming) .label { cursor: grab; touch-action: none; }
   .dot { position: absolute; transform: translate(-50%, -50%); padding: 0; min-height: 0; border-radius: 50%;
          border: 2px solid #fff; font-weight: 700; line-height: 1; cursor: default; box-shadow: 0 0 0 2px #000; }
-  .naming .dot { pointer-events: none; opacity: .5; }
+  .naming .dot { pointer-events: none; }
   .moving .dot { cursor: grab; touch-action: none; }
   .dot.last { border-color: #fb923c; border-width: 3px; }
   .dot.on { box-shadow: 0 0 0 5px rgba(74, 222, 128, .55); }
@@ -2546,10 +2550,11 @@ private String mapHtml() {
   /* A signal lies the way its owner turned it. */
   .signal { position: absolute; padding: 0; min-height: 0; border: 0; border-radius: 3px; background: none; cursor: default; }
   .signal svg { display: block; width: 100%; height: 100%; pointer-events: none; }
-  .naming .signal { pointer-events: none; opacity: .5; }
+  /* Not dimmed: a signal half lit looks out (2026-12-30: "the signals are colored very dark"). */
+  .naming .signal { pointer-events: none; }
   .moving .signal { cursor: grab; touch-action: none; }
   #tray .signal { position: static; flex: none; }
-  .own:not(.naming):not(.moving) .signal { cursor: pointer; }
+  .watching:not(.naming):not(.moving) .signal { cursor: pointer; }
   .signal.chosen { outline: 3px solid #7cb8ff; outline-offset: 2px; }
   #tray b { flex: 1 0 100%; font-weight: 500; }
   /* How far out things may be put, shown while they are being placed. */
@@ -2563,7 +2568,7 @@ private String mapHtml() {
 </head>
 <body>
 <div id="bar" hidden>
-  <button id="move" type="button" aria-pressed="false">Place sensors, signals and names</button>
+  <button id="move" type="button" aria-pressed="false"></button>
   <button id="nameit" type="button" aria-pressed="false">Name a track</button>
   <span id="hint" role="status"></span>
 </div>
@@ -2700,7 +2705,7 @@ private String mapHtml() {
       button.onpointerdown = function (event) {
         lift(event, button, function (at) { putSignal(signal, at); }, function () { turnSignal(signal); });
       };
-      button.onclick = function () { if (own && !mode) chooseSignal(signal); };
+      button.onclick = function () { if (own && !mode && state.sensors) chooseSignal(signal); };
       button.onkeydown = function (event) {
         if (mode !== "move") return;
         if (event.key === "Enter" || event.key === " ") { event.preventDefault(); turnSignal(signal); }
@@ -2752,8 +2757,8 @@ private String mapHtml() {
   // One of each kind waits in the tray, and dragging it leaves another there.
   function traySignals() {
     var heading = document.createElement("b");
-    heading.textContent = "Signals: drag as many of each onto the map as you have. Click one there to turn it. " +
-      "When you are done placing, click a signal to choose the sensor it follows.";
+    heading.textContent = "Signals: drag as many of each onto the map as you have. Click one there to turn it." +
+      (state.sensors ? " When you are done placing, click a signal to choose the sensor it follows." : "");
     tray.appendChild(heading);
     Object.keys(KINDS).forEach(function (kind) {
       var item = document.createElement("span"), button = signalButton(kind, null, "new" + kind);
@@ -2997,7 +3002,7 @@ private String mapHtml() {
     // Redrawing takes the focus with it, so a dot being moved by the arrow keys is given it back.
     var focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
     var w = stage.clientWidth, lit = [], size = Math.max(24, w * 0.032);
-    document.body.className = (own ? "own " : "") + (mode === "name" ? "naming" : mode === "move" ? "moving" : "");
+    document.body.className = (own ? "own " : "") + (own && state.sensors ? "watching " : "") + (mode === "name" ? "naming" : mode === "move" ? "moving" : "");
     drawBoxes();
     marks.textContent = "";
 
@@ -3014,9 +3019,13 @@ private String mapHtml() {
       label.style.fontSize = Math.max(15, Math.min(26, w * 0.022)) + "px";
       if (own) {
         label.type = "button";
-        label.title = mode === "move" ? "Drag to move " + section.name : "Change or remove " + section.name;
-        label.onclick = function () { if (!mode) edit(section); };
-        label.onpointerdown = function (event) { lift(event, label, function (at) { putLabel(section, at); }); };
+        label.title = "Drag to move " + section.name + (mode ? "" : ", or click to change or remove it");
+        // A name can be dragged at any time (2026-12-30), so a press that never moved is what opens it. The click itself is
+        // only listened to from the keyboard, as lift has redrawn the label by the time a mouse's comes.
+        label.onclick = function (event) { if (!mode && !event.detail) edit(section); };
+        label.onpointerdown = function (event) {
+          lift(event, label, function (at) { putLabel(section, at); }, function () { if (!mode) edit(section); }, true);
+        };
         label.onkeydown = function (event) {
           if (mode === "move" && event.key === "Delete") putLabel(section, null);
           else nudge(event, at, function (to) { putLabel(section, to); });
@@ -3041,7 +3050,7 @@ private String mapHtml() {
       if (dot.age != null && (!last || dot.age < last.age)) last = dot;
     });
     tray.textContent = "";
-    if (mode === "move") {
+    if (mode === "move" && state.sensors) {
       var heading = document.createElement("b");
       heading.textContent = !state.dots.length ? "Sensors: none yet. Add them in the app under Sensors, then come back." :
         state.dots.every(function (dot) { return dot.at; }) ? "Sensors: all are on the map." : "Sensors: drag each to its place.";
@@ -3079,7 +3088,7 @@ private String mapHtml() {
       if (again) again.focus({ preventScroll: true });
     }
     if (Date.now() > newsUntil) {
-      $("news").textContent = failed || (!state.master ? "Master is off, so the sensors are not watched" :
+      $("news").textContent = failed || !state.sensors && " " || (!state.master ? "Master is off, so the sensors are not watched" :
                                          last ? "Last sensor: " + last.name + ", " + lately(last) : "No train has passed a sensor yet");
     }
   }
@@ -3149,8 +3158,9 @@ private String mapHtml() {
   }
 
   // done is given the place it was let go, or null if that is off the map; click is for a press that never moved.
-  function lift(event, button, done, click) {
-    if (mode !== "move" || dragging || event.button > 0) return;
+  // always is for what may be moved without the button for placing things.
+  function lift(event, button, done, click, always) {
+    if (mode !== "move" && !always || dragging || event.button > 0) return;
     event.preventDefault();
     button.focus();
     dragging = button;
@@ -3349,10 +3359,11 @@ private String mapHtml() {
     chosen = null;
     $("form").hidden = $("signalform").hidden = true;
     tray.hidden = mode !== "move";
+    $("move").textContent = state.sensors ? "Place sensors, signals and names" : "Place signals and names";
     $("move").setAttribute("aria-pressed", mode === "move");
     $("nameit").setAttribute("aria-pressed", mode === "name");
     hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. A name taken outside goes back to its track. Click the button again when done." :
-         mode === "name" ? "Click where the track starts." : "Click a track's name to change it, or a signal to choose its sensor.");
+         mode === "name" ? "Click where the track starts." : "Drag a name to move it, or click it to change it." + (state.sensors ? " Click a signal to choose its sensor." : ""));
     draw();
     fit();
   }
@@ -3414,7 +3425,7 @@ private String mapHtml() {
       return;
     }
     if (search()) {
-      hint("If this is not the way it goes, click Cancel and choose again, with the second click on the branch you want.");
+      hint("If this is not the way it goes, click Cancel and then Name a track again, with the second click on the branch you want.");
       form(null);
     } else {
       ends = [];
@@ -3423,7 +3434,7 @@ private String mapHtml() {
     }
   });
 
-  $("cancel").onclick = function () { setMode(mode); };
+  $("cancel").onclick = function () { setMode(""); };
   $("remove").onclick = function () {
     if (!editing || !window.confirm("Remove the name " + editing.name + "? The track itself stays on the map.")) return;
     ask("/forget", "POST", "&id=" + editing.id).then(function () { setMode(""); }).catch(trouble);

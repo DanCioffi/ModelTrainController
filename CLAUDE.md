@@ -188,7 +188,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   or hide the labels and each type of signal there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. Since 2.4.7 (2026-12-30) names on
   the map are the owner's own ("team track or staging track"), not the app's tracks', which only light a stretch if chosen; a
   name is moved by dragging (`label`, `mapLabel`), and removing one never touches the drawn track. A stretch is lit by
-  colouring the panel's own white pixels (`light`, `centred`), never by a line over them, which wobbled. The map commands nothing. Its dashboard tile
+  colouring the panel's own white pixels (`light`, `centred`), never by a line over them, which wobbled. Since 2.4.8
+  (2026-12-30) a name is dragged at any time, with no button pressed first, and nothing about sensors is on the map unless Show
+  sensors on the map (`mapSensors`, off by default) is on in the app: the owner does not need them yet. Their places are kept. The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
   page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
   `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals
