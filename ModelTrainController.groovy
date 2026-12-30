@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.8, also in appVersion() below. The driver has its own number.
+ * Version 2.4.9, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.8"
+  return "2.4.9"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2563,19 +2563,24 @@ private String mapHtml() {
   .end { position: absolute; width: 18px; height: 18px; transform: translate(-50%, -50%); border-radius: 50%;
          background: #a21caf; border: 2px solid #fff; pointer-events: none; }
   #news { flex: none; min-height: 30px; padding: 3px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .end.first { width: 24px; height: 24px; background: #16a34a; }
+  button:disabled { opacity: .45; cursor: default; }
   #missing { padding: 20px; }
 </style>
 </head>
 <body>
 <div id="bar" hidden>
-  <button id="move" type="button" aria-pressed="false"></button>
-  <button id="nameit" type="button" aria-pressed="false">Name a track</button>
+  <button id="move" type="button"></button>
+  <button id="nameit" type="button">Name a track</button>
+  <button id="done" class="main" type="button">Done placing</button>
   <span id="hint" role="status"></span>
 </div>
 <form id="form" hidden>
+  <label>Track <select id="which"></select></label>
   <label>Name <input id="title" maxlength="60" autocomplete="off"></label>
   <label>Its color follows <select id="track"></select></label>
   <button class="main" type="submit">Save</button>
+  <button id="undo" type="button">Undo last point</button>
   <button id="remove" type="button">Remove this name</button>
   <button id="cancel" type="button">Cancel</button>
 </form>
@@ -2609,7 +2614,7 @@ private String mapHtml() {
   // Changes are made on the map's own page and never on a dashboard, where a touch in passing would move things.
   var own = window.self === window.top;
   var mode = "";
-  var ends = [], route = null, editing = null, dragging = null, failed = "";
+  var ends = [], ways = [], route = null, editing = null, dragging = null, failed = "";
   var newsUntil = 0, changes = 0, grid = null, chosen = null;
   function $(id) { return document.getElementById(id); }
   var picture = $("picture"), stage = $("stage"), marks = $("marks"), tray = $("tray");
@@ -3036,9 +3041,9 @@ private String mapHtml() {
     });
     if (route) lit.push([route, "#e060f0"]);
     light(lit);
-    ends.forEach(function (end) {
+    ends.forEach(function (end, n) {
       var mark = document.createElement("div");
-      mark.className = "end";
+      mark.className = "end" + (n ? "" : " first");
       place(mark, end[0], end[1]);
       marks.appendChild(mark);
     });
@@ -3272,52 +3277,61 @@ private String mapHtml() {
     }
   }
 
-  // The middle of the track nearest to a click, or null if there is none near.
+  // The middle of the track nearest to a click, or null if there is none near. The nearest cell of track first, and then
+  // the middle of that track only, so that a click never lands on the one beside it.
   function snap(at) {
-    var g = grid, cx = at[0] / ALL * g.W, cy = at[1] / ALL * g.H, best = null, bestCost = 1e9, reach = 14;
-    for (var y = Math.max(0, Math.floor(cy - reach)); y < Math.min(g.H, cy + reach); y++) {
-      for (var x = Math.max(0, Math.floor(cx - reach)); x < Math.min(g.W, cx + reach); x++) {
-        var i = y * g.W + x, away = Math.hypot(x - cx, y - cy);
-        if (g.number[i] < 0 || away > reach) continue;
-        var cost = away - 1.5 * Math.min(4, g.middle[i]);
-        if (cost < bestCost) { bestCost = cost; best = [x, y]; }
+    var g = grid, cx = at[0] / ALL * g.W, cy = at[1] / ALL * g.H;
+    function search(x0, y0, reach, cost) {
+      var best = null, least = 1e9;
+      for (var y = Math.max(0, Math.floor(y0 - reach)); y < Math.min(g.H, y0 + reach + 1); y++) {
+        for (var x = Math.max(0, Math.floor(x0 - reach)); x < Math.min(g.W, x0 + reach + 1); x++) {
+          var i = y * g.W + x, away = Math.hypot(x - x0, y - y0);
+          if (g.number[i] < 0 || away > reach) continue;
+          var price = cost(away, g.middle[i]);
+          if (price < least) { least = price; best = [x, y]; }
+        }
       }
+      return best;
     }
-    return best;
+    var on = search(cx, cy, 14, function (away) { return away; });
+    return on && search(on[0], on[1], 4, function (away, deep) { return away * 0.3 - deep; });
   }
 
-  // By way of a third place (2026-12-30): two ways through a turnout can begin and end alike, and the shorter was always the
-  // one found. Every place is there twice, before the way has passed by and after, and only the second can reach the end.
-  function findWay(from, by, to) {
-    var g = grid, WAYS = 32, STEP = 5, count = g.cells.length, half1 = count * WAYS, h, k;
-    var before = new Int32Array(half1 * 2).fill(-2), cost = new Int32Array(half1 * 2).fill(2147483647);
-    var done = new Uint8Array(half1 * 2), queue = [];
+  // From one point to the next (2026-12-30: "I need to allow multiple points when selecting a track"; it was three clicks and
+  // one search before, which took the wrong track between them). heading is the way the last piece was going, which this
+  // one has to carry on, so that it cannot turn back; the first may set off either way. Gives the cells passed and the
+  // heading at the end.
+  function findWay(from, to, heading) {
+    var g = grid, WAYS = 32, STEP = 5, count = g.cells.length, h, k;
+    var before = new Int32Array(count * WAYS).fill(-2), cost = new Int32Array(count * WAYS).fill(2147483647);
+    var done = new Uint8Array(count * WAYS), queue = [];
     function add(at, value, parent) {
       if (value >= cost[at]) return;
       cost[at] = value;
       before[at] = parent;
       (queue[value] = queue[value] || []).push(at);
     }
-    // Start and end in one place means all the way round.
-    var round = Math.hypot(from[0] - to[0], from[1] - to[1]) < 8;
     var first = g.number[from[1] * g.W + from[0]];
-    for (h = 0; h < WAYS; h++) add(first * WAYS + h, 0, -1);
+    for (h = 0; h < WAYS; h++) {
+      var off = heading == null ? 0 : Math.min((h - heading + WAYS) % WAYS, (heading - h + WAYS) % WAYS);
+      if (off <= 3) add(first * WAYS + h, off * 4, -1);
+    }
     for (var value = 0; value < queue.length; value++) {
       if (!queue[value]) continue;
       for (k = 0; k < queue[value].length; k++) {
         var at = queue[value][k];
         if (done[at]) continue;
         done[at] = 1;
-        var past = at >= half1 ? half1 : 0, cell = g.cells[Math.floor((at - past) / WAYS)], x = cell % g.W, y = Math.floor(cell / g.W);
+        var cell = g.cells[Math.floor(at / WAYS)], x = cell % g.W, y = Math.floor(cell / g.W);
         h = at % WAYS;
-        if (!past && Math.hypot(x - by[0], y - by[1]) <= 4) past = half1;
-        if (past && Math.hypot(x - to[0], y - to[1]) <= 4 && (!round || value > 400)) {
+        if (value && Math.hypot(x - to[0], y - to[1]) <= 4) {
           var way = [];
           for (var s = at; s >= 0; s = before[s]) {
-            cell = g.cells[Math.floor(s % half1 / WAYS)];
+            cell = g.cells[Math.floor(s / WAYS)];
             way.push([cell % g.W, Math.floor(cell / g.W)]);
           }
-          return way.reverse();
+          way.reverse()[way.length - 1] = to;
+          return { cells: way, heading: h };
         }
         for (var turn = -1; turn <= 1; turn++) {
           var next = (h + turn + WAYS) % WAYS, angle = next * 2 * Math.PI / WAYS;
@@ -3326,7 +3340,7 @@ private String mapHtml() {
           var n = g.number[ny * g.W + nx], half = g.number[((y + ny) >> 1) * g.W + ((x + nx) >> 1)];
           if (n < 0 || half < 0) continue;
           var price = 50 + (turn ? 2 : 0) + Math.round(25 * Math.max(0, 3.5 - g.middle[ny * g.W + nx]));
-          add(past + n * WAYS + next, value + price, at);
+          add(n * WAYS + next, value + price, at);
         }
       }
       queue[value] = null;
@@ -3351,89 +3365,119 @@ private String mapHtml() {
 
   // --- Naming a stretch of track
 
+  // Only the buttons for what is being done are there (2026-12-30: "hide the track button and do the opposite").
   function setMode(next) {
     mode = next;
     ends = [];
+    ways = [];
     route = null;
     editing = null;
     chosen = null;
-    $("form").hidden = $("signalform").hidden = true;
+    $("form").hidden = mode !== "name";
+    $("signalform").hidden = true;
     tray.hidden = mode !== "move";
     $("move").textContent = state.sensors ? "Place sensors, signals and names" : "Place signals and names";
-    $("move").setAttribute("aria-pressed", mode === "move");
-    $("nameit").setAttribute("aria-pressed", mode === "name");
-    hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. A name taken outside goes back to its track. Click the button again when done." :
-         mode === "name" ? "Click where the track starts." : "Drag a name to move it, or click it to change it." + (state.sensors ? " Click a signal to choose its sensor." : ""));
+    $("move").hidden = $("nameit").hidden = mode !== "";
+    $("done").hidden = mode !== "move";
+    if (mode === "name") pick(null);
+    else hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. A name taken outside goes back to its track." :
+              "Drag a name to move it, or click it to change it." + (state.sensors ? " Click a signal to choose its sensor." : ""));
     draw();
     fit();
   }
 
   function hint(text) { $("hint").textContent = text; }
 
-  function form(section) {
-    var list = $("track");
+  function choices(list, all, value) {
     list.textContent = "";
-    [{ n: "", name: "Nothing, it stays white" }].concat(state.tracks).forEach(function (track) {
+    all.forEach(function (one) {
       var option = document.createElement("option");
-      option.value = track.n;
-      option.textContent = track.name;
+      option.value = one[0];
+      option.textContent = one[1];
       list.appendChild(option);
     });
-    list.value = section && section.track != null ? section.track : "";
+    list.value = value;
+  }
+
+  // A named track to change, or null for a new one.
+  function pick(section) {
+    editing = section;
+    ends = [];
+    ways = [];
+    route = section ? section.path : null;
+    choices($("which"), [["", "Add a New Track"]].concat(state.sections.map(function (one) { return [one.id, one.name]; })), section ? section.id : "");
+    choices($("track"), [["", "Nothing, it stays white"]].concat(state.tracks.map(function (one) { return [one.n, one.name]; })),
+            section && section.track != null ? section.track : "");
     $("title").value = section ? section.name : "";
     $("remove").hidden = !section;
-    $("form").hidden = false;
-    fit();
-    $("title").focus();
+    hint(section ? "Change its name and Save. If it is on the wrong track, click its start on the map to mark it again." :
+                   "Click where the track starts.");
+    pointed();
   }
 
   function edit(section) {
-    setMode("");
-    editing = section;
-    route = section.path;
-    hint("Change its name, or the track in the app that lights it, then Save.");
-    form(section);
+    setMode("name");
+    pick(section);
+    $("title").focus();
   }
 
-  function search() {
-    var way = findWay(ends[0].cell, ends[1].cell, ends[2].cell);
-    if (!way) return false;
-    way = [ends[0].cell].concat(way.slice(1), [ends[2].cell]);
-    var slack = 0.6, few = thin(way, slack);
-    while (few.length > 150) few = thin(way, slack *= 1.5);
-    route = few.map(function (p) { return toMap(p).join(","); }).join(" ");
-    return true;
+  function closed() { return ends.length > 2 && ends[ends.length - 1].cell === ends[0].cell; }
+
+  // The way through all the points so far.
+  function pointed() {
+    $("undo").disabled = !ends.length;
+    $("cancel").textContent = editing || ends.length ? "Cancel" : "Done naming";
+    if (ends.length) {
+      var way = [ends[0].cell];
+      ways.forEach(function (piece) { way = way.concat(piece.cells.slice(1)); });
+      var slack = 0.6, few = thin(way, slack);
+      while (few.length > 150) few = thin(way, slack *= 1.5);
+      route = ways.length ? few.map(function (p) { return toMap(p).join(","); }).join(" ") : null;
+    }
+    draw();
   }
 
   stage.addEventListener("click", function (event) {
-    if (mode !== "name" || ends.length > 2) return;
+    if (mode !== "name") return;
     try {
       if (!grid) grid = readGrid();
     } catch (e) {
       hint("The drawing could not be read by this browser.");
       return;
     }
-    var cell = snap(where(event));
+    if (closed()) { hint("The loop is closed. Type its name and Save, or Undo last point."); return; }
+    var cell = snap(where(event)), last = ends[ends.length - 1];
     if (!cell) { hint("There is no track there. Click on the track itself."); return; }
+    if (last && Math.hypot(cell[0] - last.cell[0], cell[1] - last.cell[1]) < 6) { hint("That is the point you just made. Click farther along the track."); return; }
+    if (last) {
+      // Near the start is the start, which closes a loop.
+      if (ends.length > 1 && Math.hypot(cell[0] - ends[0].cell[0], cell[1] - ends[0].cell[1]) < 9) cell = ends[0].cell;
+      var piece = findWay(last.cell, cell, ways.length ? ways[ways.length - 1].heading : null);
+      if (!piece) { hint("The track does not run on from your last point to there. Click a nearer point, or Undo last point."); return; }
+      ways.push(piece);
+    }
     var end = toMap(cell);
     end.cell = cell;
     ends.push(end);
-    if (ends.length < 3) {
-      hint(ends.length === 1 ? "Now click a place along the way. At a turnout, click on the branch you want, well past the turnout." :
-                               "Now click where it ends. For a whole loop, click the start again.");
-      draw();
-      return;
-    }
-    if (search()) {
-      hint("If this is not the way it goes, click Cancel and then Name a track again, with the second click on the branch you want.");
-      form(null);
-    } else {
-      ends = [];
-      hint("No track was found through those three. Click a start again.");
-      draw();
-    }
+    pointed();
+    hint(ends.length === 1 ? "Now click points along the track, in order. At a turnout, click just past it on the side you want." :
+         closed() ? "The loop is closed. Type its name and Save." :
+         "Keep clicking along the track to its end, or back to the start for a loop. Then type its name and Save. If the color goes the wrong way, Undo last point and click a nearer one.");
   });
 
+  $("which").onchange = function () {
+    var id = this.value;
+    pick(state.sections.filter(function (one) { return String(one.id) === id; })[0] || null);
+  };
+  $("undo").onclick = function () {
+    ends.pop();
+    ways.pop();
+    if (!ends.length) route = editing ? editing.path : null;
+    pointed();
+    hint(ends.length ? "Click the next point along the track." : "Click where the track starts.");
+  };
+  $("done").onclick = function () { setMode(""); };
+  window.addEventListener("keydown", function (event) { if (event.key === "Escape" && mode && !dragging) setMode(""); });
   $("cancel").onclick = function () { setMode(""); };
   $("remove").onclick = function () {
     if (!editing || !window.confirm("Remove the name " + editing.name + "? The track itself stays on the map.")) return;
@@ -3442,10 +3486,16 @@ private String mapHtml() {
   $("form").onsubmit = function (event) {
     event.preventDefault();
     var name = $("title").value.trim();
+    if (!editing && !route || ends.length === 1) { hint("Click at least two points along the track first."); return; }
     if (!name) { hint("Give it a name first."); $("title").focus(); return; }
     var more = "&name=" + encodeURIComponent(name) + "&track=" + $("track").value +
-               (editing ? "&id=" + editing.id : "&path=" + encodeURIComponent(route));
-    ask("/name", "POST", more).then(function () { setMode(mode); }).catch(trouble);
+               (editing ? "&id=" + editing.id : "") + (ends.length ? "&path=" + encodeURIComponent(route) : "");
+    ask("/name", "POST", more).then(function () {
+      // A change is one thing done, but new tracks come several at a time.
+      if (editing) { setMode(""); return; }
+      pick(null);
+      hint(name + " is saved. Click where the next track starts, or Done naming.");
+    }).catch(trouble);
   };
   $("signalcancel").onclick = function () { setMode(""); };
   $("signalform").onsubmit = function (event) {
@@ -3456,8 +3506,8 @@ private String mapHtml() {
     ask("/signal", "POST", "&id=" + signal.id + "&sensors=" + follows.join(",") + "&red=" + $("red").value +
         "&yellow=" + (KINDS[signal.kind].yellow ? $("yellow").value : 0)).then(function () { setMode(""); }).catch(trouble);
   };
-  $("move").onclick = function () { setMode(mode === "move" ? "" : "move"); };
-  $("nameit").onclick = function () { setMode(mode === "name" ? "" : "name"); };
+  $("move").onclick = function () { setMode("move"); };
+  $("nameit").onclick = function () { setMode("name"); };
 
   // --- Starting up
 

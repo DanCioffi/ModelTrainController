@@ -174,7 +174,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
 - **Layout map** (2026-12-29, 2.4.1): a page at `/map` (`mapHtml`) showing the owner's drawing, a file in File Manager
   (`mapPicture`, layout.png), with a dot for each real sensor, Device 2 included (`3b`), green while triggered and fading
   for 30 seconds (`s3_seen1`, set in `sensorHandler` with the master on). Dots are dragged to their places (`s3_map1`, in
-  ten-thousandths of the drawing). A stretch of track is named by clicking its start, a place along the way (2.4.5, which picks the branch at a turnout) and its end: the browser traces the way
+  ten-thousandths of the drawing). A stretch of track is named by clicking points along it (2.4.9; three clicks before): the browser traces the way
   between them from the drawing's own pixels (`findWay`, steps that turn only a little, so it goes straight over crossings),
   saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
   stand, dwarf) are pictures, in `atomicState.mapSignals`. 2.4.3 (2026-12-30) added road traffic signals
@@ -190,7 +190,10 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   name is moved by dragging (`label`, `mapLabel`), and removing one never touches the drawn track. A stretch is lit by
   colouring the panel's own white pixels (`light`, `centred`), never by a line over them, which wobbled. Since 2.4.8
   (2026-12-30) a name is dragged at any time, with no button pressed first, and nothing about sensors is on the map unless Show
-  sensors on the map (`mapSensors`, off by default) is on in the app: the owner does not need them yet. Their places are kept. The map commands nothing. Its dashboard tile
+  sensors on the map (`mapSensors`, off by default) is on in the app: the owner does not need them yet. Their places are kept. Since 2.4.9
+  (2026-12-30) a track is named from a row with a list of them, Add a New Track first, by clicking as many points along it as
+  wanted, the last the start again for a loop, then Save; `findWay` goes from each point to the next, carrying on the way it was
+  heading. Only the buttons of what is being done are shown. The map commands nothing. Its dashboard tile
   hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
   page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
   `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals
