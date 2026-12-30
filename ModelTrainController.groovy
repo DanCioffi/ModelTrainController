@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.3, also in appVersion() below. The driver has its own number.
+ * Version 2.4.4, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -67,7 +67,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.3"
+  return "2.4.4"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -2304,7 +2304,8 @@ private List mapSections() {
 }
 
 private List mapSignals() {
-  return (atomicState.mapSignals ?: []) as List
+  // 2.4.3 had a second slope, b, up to the left, which the owner does not use: one saved so is shown up to the right.
+  return (atomicState.mapSignals ?: []).collect { it.shows ? it + [shows: it.shows.replace("b", "d")] : it }
 }
 
 // One dot for each real sensor: a sensor's Device 2 is somewhere else on the layout, unless it is Device 1 again.
@@ -2399,10 +2400,10 @@ def mapSignal() {
   if (point == null) return mapRefused("Not a place on the map")
   if (params.turn && !(params.turn ==~ /[0-9]{1,3}/)) return mapRefused("Not a turn")
   int turn = params.turn ? (params.turn as Integer) % 360 : (old?.turn ?: 0) as Integer
-  // h is level, v upright, and d and b the two slopes, rising to the right and to the left. Level, stop, to begin with.
+  // h is level, d at 45 degrees up to the right, and v upright. Level, stop, to begin with.
   int heads = mapSignalKinds()[kind]
   String shows = params.shows ?: old?.shows ?: "h" * heads
-  if (!(shows ==~ /[hvdb]*/) || shows.length() != heads) return mapRefused("Not a row of lamps")
+  if (!(shows ==~ /[hvd]*/) || shows.length() != heads) return mapRefused("Not a row of lamps")
   if (!old && signals.size() >= 100) return mapRefused("The map holds 100 signals")
   int next = 1
   signals.each { next = Math.max(next, (it.id as Integer) + 1) }
@@ -2565,8 +2566,8 @@ private String mapHtml() {
            "<circle cx='12' cy='10' r='5.5' fill='#dc2626' stroke='#222'/><circle cx='12' cy='24' r='5.5' fill='#fef08a' stroke='#222'/><circle cx='12' cy='38' r='5.5' fill='#16a34a' stroke='#222'/>" }
   };
   // A round head's rows of lamps, in the order a click goes through them: the way each runs from its middle lamp.
-  var ROWS = { h: { way: [1, 0], name: "horizontal" }, d: { way: [0.707, -0.707], name: "45 degrees, up to the right" },
-               v: { way: [0, 1], name: "vertical" }, b: { way: [0.707, 0.707], name: "45 degrees, up to the left" } };
+  var ROWS = { h: { way: [1, 0], name: "horizontal" }, d: { way: [0.707, -0.707], name: "45 degrees" },
+               v: { way: [0, 1], name: "vertical" } };
 
   // A round head: the lamps of its row white, the others there but dark.
   function roundHead(at, row, number) {
