@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.1, also in appVersion() below. The driver has its own number.
+ * Version 2.4.2, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -67,7 +67,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.1"
+  return "2.4.2"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -178,7 +178,7 @@ def mainPage() {
       }
     }
     }
-    groupRow("map", "Layout Map", settings.layoutMap ? "on the dashboards" : "")
+    groupRow("map", "Layout Map", settings.layoutMap ? "on its own dashboard" : "")
     if (groupOpen("map")) mapPageSection()
     groupRow("other", "Everything Else", "dashboards, safety, logging")
     if (groupOpen("other")) {
@@ -340,7 +340,7 @@ private void dashboardSection(boolean tilesReady) {
       }
       // The app does not put back a tile the owner deleted. This is how to ask it to (2026-12-15; titled Add Tiles to the
       // Dashboard 2026-12-21, the owner's words).
-      if (chosenDashboards()) {
+      if (chosenDashboards() || settings.layoutMap) {
         input(name: "putTilesBack", type: "button", title: "Add Tiles to the Dashboard")
       }
       paragraph "Dashboards are updated when you click Save or Done. Other tiles already on them are not changed or removed. " +
@@ -1030,7 +1030,7 @@ def initialize() {
   if (settings.logEnable) runIn(1800, "logsOff")
 
   // Left until the save is over: it talks to the hub's own pages, and must not hold up or fail the trains.
-  if (chosenDashboards()) {
+  if (chosenDashboards() || settings.layoutMap) {
     atomicState.dashboardResults = ["Updating the dashboards. Open this page again in a minute to see how it went."]
     runIn(3, "updateDashboards")
   } else {
@@ -2208,12 +2208,26 @@ private void mapPageSection() {
     if (!mapPictureNamed()) {
       paragraph "<b>That file name cannot be used.</b> Use letters, numbers, dots, dashes and underscores only."
     }
-    input(name: "layoutMap", type: "bool", title: "Put the map on the dashboards chosen under Everything Else",
+    // Its own, not the trains' (2026-12-29: "I need a seperate dashboard for the layout map"); in 2.4.1 it went on theirs.
+    input(name: "layoutMap", type: "bool", title: "Give the map a dashboard of its own",
           defaultValue: false, submitOnChange: true)
+    if (settings.layoutMap) {
+      Map found = dashboardsOnHub()
+      if (found == null) {
+        paragraph "The hub's dashboards could not be read just now. Logs has the reason."
+      } else {
+        List trains = chosenDashboards()
+        input(name: "mapDashboard", type: "enum", title: "The map's dashboard",
+              description: "Made or updated when you click Save or Done. Those chosen under Everything Else are not listed",
+              options: [(newDashboard()): "+ Make a new one, named " + mapDashboardName()] + found.findAll { id, name -> !trains.contains(id.toString()) },
+              defaultValue: newDashboard(), multiple: false, required: true)
+      }
+      (atomicState.dashboardResults ?: []).each { paragraph it.toString() }
+    }
     String token = atomicState.accessToken
     if (token) {
       paragraph "<a href='/apps/api/" + app.id + "/map?access_token=" + token + "' target='_blank'><b>Open the map</b></a> " +
-                "to put the sensors and signals in their places and to name the tracks. On a dashboard the map can only be looked at."
+                "to put the sensors and signals in their places and to name the tracks. On its dashboard the map can only be looked at."
     } else {
       paragraph "Turn on OAuth for Model Train Controller in Apps Code to use the map."
     }
@@ -2242,6 +2256,44 @@ private void setUpMap() {
                    "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id +
                    "/map?access_token=" + token + "&amp;v=" + (appVersion() + mapPicture()).hashCode() +
                    "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>")
+}
+
+private String mapDashboardName() {
+  return "Layout Map"
+}
+
+private Map mapTile() {
+  return [device: mapDevice().id.toString(), template: "attribute", templateExtra: "tile", map: true]
+}
+
+// The map's dashboard, made if need be, with the map on it; and the map taken off any other this app put it on, as 2.4.1
+// did. A tile of the map the owner has added somewhere by hand is not on the app's list, and stays. Returns the dashboard's
+// id, or null, and changes the list it is given of what is on each.
+private String updateMapDashboard(Map added, List results) {
+  if (!settings.layoutMap || !mapDevice()) return null
+  String id = settings.mapDashboard ?: newDashboard()
+  try {
+    if (id == newDashboard()) {
+      id = createDashboard(mapDashboardName())
+      app.updateSetting("mapDashboard", [value: id, type: "enum"])
+    }
+    added[id] = addToDashboard(id, (added[id] ?: []) as List, results, [mapTile()])
+  } catch (Exception e) {
+    log.error "Could not put the layout map on its dashboard: ${e.message}"
+    results << "Could not put the layout map on its dashboard: ${e.message}".toString()
+    // Left where it was until it has somewhere else to be.
+    return id == newDashboard() ? null : id
+  }
+  String name = tileName(mapTile())
+  added.keySet().collect { it.toString() }.findAll { it != id && (added[it] as List).contains(name) }.each { other ->
+    try {
+      removeFromDashboard(other, [mapDevice().id.toString()], results)
+      added[other] = (added[other] as List).findAll { it != name }
+    } catch (Exception e) {
+      log.warn "Could not take the layout map off dashboard ${other}: ${e.message}"
+    }
+  }
+  return id
 }
 
 private List mapSections() {
@@ -2300,11 +2352,12 @@ def mapState() {
   return mapAnswer()
 }
 
-// "1234,5678", or null if it is anything else or off the drawing.
-private List mapPoint(String text) {
-  if (!(text ==~ /[0-9]{1,5},[0-9]{1,5}/)) return null
+// "1234,5678", or null if it is anything else or off the drawing. A sensor or signal may be a little way off it, beside
+// the outermost track; the page keeps it closer than this does.
+private List mapPoint(String text, int around = 0) {
+  if (!(text ==~ /-?[0-9]{1,5},-?[0-9]{1,5}/)) return null
   List point = text.tokenize(",").collect { it as Integer }
-  return point.any { it > 10000 } ? null : point
+  return point.any { it < -around || it > 10000 + around } ? null : point
 }
 
 // A sensor's dot let go somewhere on the drawing, or off it, which takes it off the map.
@@ -2315,7 +2368,7 @@ def mapPlace() {
   if (!sensorList().contains(parts[0])) return mapRefused("No such sensor")
   List point = null
   if (params.at) {
-    point = mapPoint(params.at as String)
+    point = mapPoint(params.at as String, 2500)
     if (point == null) return mapRefused("Not a place on the map")
   }
   atomicState[sKey(parts[0], "map" + parts[1])] = point
@@ -2334,7 +2387,7 @@ def mapSignal() {
   }
   String kind = old ? old.kind : params.kind
   if (!(kind in ["bridge", "stand", "dwarf"])) return mapRefused("No such kind of signal")
-  List point = params.at ? mapPoint(params.at as String) : old?.at as List
+  List point = params.at ? mapPoint(params.at as String, 2500) : old?.at as List
   if (point == null) return mapRefused("Not a place on the map")
   if (params.turn && !(params.turn ==~ /[0-9]{1,3}/)) return mapRefused("Not a turn")
   int turn = params.turn ? (params.turn as Integer) % 360 : (old?.turn ?: 0) as Integer
@@ -2421,6 +2474,9 @@ private String mapHtml() {
   .moving .signal { cursor: grab; touch-action: none; }
   #tray .signal { position: static; flex: none; }
   #tray b { flex: 1 0 100%; font-weight: 500; }
+  /* How far out things may be put, shown while they are being placed. */
+  #edge { position: absolute; border: 2px dashed #9aa5b4; border-radius: 8px; pointer-events: none; }
+  body:not(.moving) #edge { display: none; }
   .end { position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%;
          background: #7c2d92; border: 2px solid #fff; pointer-events: none; }
   #news { flex: none; min-height: 22px; padding: 2px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis;
@@ -2445,6 +2501,7 @@ private String mapHtml() {
 <div id="room"><div id="stage">
   <img id="picture" alt="Drawing of the train layout" draggable="false">
   <svg id="lines" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <div id="edge"></div>
   <div id="marks"></div>
 </div><p id="missing" hidden>The drawing MAP_PICTURE could not be shown. Upload it to the hub under Settings, File Manager,
   with exactly that name, or change the name in the app under Layout Map.</p></div>
@@ -2455,6 +2512,9 @@ private String mapHtml() {
   var received = Date.now(), asked = Date.now();
   var FADE = 30000;
   var ALL = 10000;
+  // Room round the drawing for signals and sensors beside its outermost track (2026-12-29: "on the outside of the outer
+  // track within 6 inches"). A part of the drawing's width: 7 inches on the owner's, which is 88 inches across.
+  var MARGIN = 0.08;
   // Changes are made on the map's own page and never on a dashboard, where a touch in passing would move things.
   var own = window.self === window.top;
   var mode = "";
@@ -2544,12 +2604,14 @@ private String mapHtml() {
   function fit() {
     var room = $("room");
     if (!picture.naturalWidth) return;
-    var scale = Math.min(room.clientWidth / picture.naturalWidth, room.clientHeight / picture.naturalHeight);
+    var around = 2 * MARGIN * picture.naturalWidth;
+    var scale = Math.min(room.clientWidth / (picture.naturalWidth + around), room.clientHeight / (picture.naturalHeight + around));
     var w = picture.naturalWidth * scale, h = picture.naturalHeight * scale;
     stage.style.width = w + "px";
     stage.style.height = h + "px";
     stage.style.left = (room.clientWidth - w) / 2 + "px";
     stage.style.top = (room.clientHeight - h) / 2 + "px";
+    $("edge").style.inset = -MARGIN * w + "px";
     draw();
   }
 
@@ -2739,7 +2801,11 @@ private String mapHtml() {
     return [Math.round((event.clientX - box.left) / box.width * ALL), Math.round((event.clientY - box.top) / box.height * ALL)];
   }
 
-  function inside(at) { return at[0] >= 0 && at[1] >= 0 && at[0] <= ALL && at[1] <= ALL; }
+  // On the drawing or in the room round it, which is as wide on every side.
+  function inside(at) {
+    var x = MARGIN * ALL, y = Math.min(2500, x * stage.clientWidth / stage.clientHeight);
+    return at[0] >= -x && at[1] >= -y && at[0] <= ALL + x && at[1] <= ALL + y;
+  }
 
   function put(dot, at) {
     dot.at = at;
@@ -2924,7 +2990,7 @@ private String mapHtml() {
     tray.hidden = mode !== "move";
     $("move").setAttribute("aria-pressed", mode === "move");
     $("nameit").setAttribute("aria-pressed", mode === "name");
-    hint(mode === "move" ? "Drag things to their places, or off the map to take them away. Click the button again when done." :
+    hint(mode === "move" ? "Drag things to their places, anywhere inside the dashed line, or outside it to take them away. Click the button again when done." :
          mode === "name" ? "Click where the track starts." : "Click a track's name to change it.");
     draw();
     fit();
@@ -3089,8 +3155,10 @@ def updateDashboards() {
         results << "Could not create ${name}: ${e.message}".toString()
       }
     }
+    Map added = atomicState.dashboardTiles ?: [:]
+    String mapId = updateMapDashboard(added, results)
     // Forget what was put on a dashboard that is no longer ticked, so ticking it again puts it all back.
-    Map added = (atomicState.dashboardTiles ?: [:]).findAll { id, tiles -> ids.contains(id.toString()) }
+    added = added.findAll { id, tiles -> ids.contains(id.toString()) || id.toString() == mapId }
     ids.each { id ->
       try {
         added[id] = addToDashboard(id, (added[id] ?: []) as List, results)
@@ -3213,10 +3281,6 @@ private List wantedTiles() {
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
     wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile"]
   }
-  // The layout map, last, as it is the largest (2026-12-29).
-  if (settings.layoutMap && mapDevice()) {
-    wanted << [device: mapDevice().id.toString(), template: "attribute", templateExtra: "tile", map: true]
-  }
   // One colour device on several channels' tracks is still one tile.
   return wanted.unique { tileName(it) }
 }
@@ -3231,12 +3295,11 @@ private String tileKind(Map tile) {
 
 // Adds what is missing and returns the names of all the tiles ever added there. One the owner has since deleted is on
 // that list, and so is not put back.
-private List addToDashboard(String id, List addedBefore, List results) {
+private List addToDashboard(String id, List addedBefore, List results, List wanted = wantedTiles()) {
   Map dashboard = readDashboard(id)
   Map layout = readLayout(id, dashboard.token as String)
   noteOffColour(layout)
   List tiles = layout.tiles as List
-  List wanted = wantedTiles()
 
   // A dashboard showing devices it says it was not given has been misread. Writing the list back would take them away.
   List selected = dashboard.devices as List
@@ -3288,6 +3351,16 @@ private Map withTiles(Map layout, List fresh) {
   }
   if (wide > columns) wide = columns
   int perRow = columns.intdiv(wide)
+  // Alone on a dashboard, the layout map has all of it (2026-12-29). Cells with no set size share out the screen, so
+  // the ones there are will do; cells of a set size are counted out to about 1200 by 900 pixels.
+  if (!tiles && fresh.size() == 1 && fresh[0].map) {
+    int across = wholeNumber(layout.colWidth, 0)
+    int down = wholeNumber(layout.rowHeight, 0)
+    int allColumns = across > 0 ? Math.max(1, 1200.intdiv(across + gap)) : columns
+    int allRows = down > 0 ? Math.max(1, 900.intdiv(down + gap)) : Math.max(1, wholeNumber(layout.rows, 1))
+    return layout + [tiles: [fresh[0].findAll { k, v -> k != "map" } + [id: 0, row: 1, col: 1, rowSpan: allRows, colSpan: allColumns]],
+                     cols: Math.max(columns, allColumns), rows: Math.max(wholeNumber(layout.rows, 1), allRows)]
+  }
 
   int nextId = 0
   int firstRow = 1

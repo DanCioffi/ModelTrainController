@@ -178,8 +178,11 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   between them from the drawing's own pixels (`findWay`, steps that turn only a little, so it goes straight over crossings),
   saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
   stand, dwarf) are marks only, in `atomicState.mapSignals`, linked to nothing. The map commands nothing. Its dashboard tile
-  hangs on a virtual device of the contact sensor driver (`-map`), four tiles each way, where it can only be looked at;
-  changes are made on the page itself. The drawing is `documents/layout.png`, cleaned up from
+  hangs on a virtual device of the contact sensor driver (`-map`), where it can only be looked at; changes are made on the
+  page itself. Since 2.4.2 (2026-12-29) the map has a dashboard of its own (`mapDashboard`, made as "Layout Map",
+  `updateMapDashboard`), all of it if empty, and is taken off the trains' dashboards where 2.4.1 put it. Sensors and signals
+  may stand up to 8% of the drawing's width outside it (`MARGIN`; 7 inches on the owner's, 22.7 pixels to the inch), so
+  their places can be below 0 or over 10000. The drawing is `documents/layout.png`, cleaned up from
   `documents/demolayout.pdf`, both in the repository at the owner's word (2026-12-29).
 
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
