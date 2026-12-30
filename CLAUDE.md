@@ -56,8 +56,8 @@ TrainOperations, the app's first name.
 
 `ModelTrainController.groovy` is the whole app: one page, a master virtual switch, and the tracks, up
 to 200 tracks and sensors combined, fixed in `mostInAll()` (2026-12-15; the page no longer sets a maximum). It
-starts with track 1 and offers the next only when the last is complete. The page is five rows (four from 2026-12-18), each a button that opens
-or closes it (`groupRow`, `atomicState.openGroups`): Master Switch, Tracks & Devices, Accessories, Sensors and Everything
+starts with track 1 and offers the next only when the last is complete. The page is six rows (four from 2026-12-18), each a button that opens
+or closes it (`groupRow`, `atomicState.openGroups`): Master Switch, Tracks & Devices, Accessories, Sensors, Layout Map and Everything
 Else, with Tracks & Devices the only one open when the app is opened.
 
 **Accessories** (2026-12-22, 2.3.1: "It works just like tracks with a light red color") are tracks: numbered with them in
@@ -170,6 +170,16 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   a page the app serves through `mappings` (so OAuth must be enabled), with a working switch and a
   countdown, "4:59 to Off". The browser counts the seconds; the hub sends an event only when the track
   changes.
+
+- **Layout map** (2026-12-29, 2.4.1): a page at `/map` (`mapHtml`) showing the owner's drawing, a file in File Manager
+  (`mapPicture`, layout.png), with a dot for each real sensor, Device 2 included (`3b`), green while triggered and fading
+  for 30 seconds (`s3_seen1`, set in `sensorHandler` with the master on). Dots are dragged to their places (`s3_map1`, in
+  ten-thousandths of the drawing). A stretch of track is named by clicking its start and end: the browser traces the way
+  between them from the drawing's own pixels (`findWay`, steps that turn only a little, so it goes straight over crossings),
+  saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
+  stand, dwarf) are marks only, in `atomicState.mapSignals`, linked to nothing. The map commands nothing. Its dashboard tile
+  hangs on a virtual device of the contact sensor driver (`-map`), four tiles each way, where it can only be looked at;
+  changes are made on the page itself. The drawing is the owner's and stays out of the repository unless they say otherwise.
 
 - **Dashboards**: the owner ticks which of the original Hubitat Dashboards (not Easy Dashboards, by their
   choice) get the master and track virtual devices and their tiles, or names a new one. Done starts

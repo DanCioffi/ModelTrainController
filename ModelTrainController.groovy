@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.0, also in appVersion() below. The driver has its own number.
+ * Version 2.4.1, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -53,6 +53,13 @@ mappings {
   path("/device/:id/state") { action: [GET: "deviceTileState"] }
   path("/device/:id/turn/:to") { action: [POST: "deviceTileTurn"] }
   path("/device/:id/level/:v") { action: [POST: "deviceTileLevel"] }
+  // The layout map (2026-12-29).
+  path("/map") { action: [GET: "mapPage"] }
+  path("/map/state") { action: [GET: "mapState"] }
+  path("/map/place") { action: [POST: "mapPlace"] }
+  path("/map/signal") { action: [POST: "mapSignal"] }
+  path("/map/name") { action: [POST: "mapName"] }
+  path("/map/forget") { action: [POST: "mapForget"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -60,7 +67,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.0"
+  return "2.4.1"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -171,6 +178,8 @@ def mainPage() {
       }
     }
     }
+    groupRow("map", "Layout Map", settings.layoutMap ? "on the dashboards" : "")
+    if (groupOpen("map")) mapPageSection()
     groupRow("other", "Everything Else", "dashboards, safety, logging")
     if (groupOpen("other")) {
     dashboardSection(tilesReady)
@@ -666,6 +675,10 @@ private void removeEverything() {
   }
   // So the next master is named from the page, not from the one just deleted.
   atomicState.masterLabel = null
+  // The map's device went with the rest. Its drawing is the owner's file, and stays.
+  atomicState.mapSections = []
+  atomicState.mapSignals = []
+  app.updateSetting("layoutMap", [value: false, type: "bool"])
   log.info "Everything deleted. Click Save or Done to make a new master switch"
 }
 
@@ -692,6 +705,10 @@ private void removeTrack(int n) {
   ["phase", "phaseStarted", "windowOpen", "offRepeats", "label", "deviceNames", "wasPerpetual",
    "controlType", "sensorDelay", "sensorRun", "beforeSensor", "sensorFrom", "stoppedBy", "sensorFromDevice"].each { save(n, it, null) }
 
+  // Its stretch of the map keeps its name, but not a link to whatever is given this number next (2026-12-29).
+  if (mapSections().any { it.track?.toString() == n.toString() }) {
+    atomicState.mapSections = mapSections().collect { it.track?.toString() == n.toString() ? it + [track: null] : it }
+  }
   List left = trackList().findAll { it != n }
   atomicState.accessories = accessoryList().findAll { it != n }
   atomicState.tracks = left ?: [1]
@@ -988,6 +1005,12 @@ def initialize() {
     } catch (Exception e) {
       log.error "Could not set up ${sensorTitle(c)}: ${e.message}"
     }
+  }
+  // Only for show, so nothing about it may stop the trains being set up (2026-12-29).
+  try {
+    setUpMap()
+  } catch (Exception e) {
+    log.error "Could not set up the layout map: ${e.message}"
   }
   // The page opens on the lists next time, every track and sensor closed (2026-12-16: "When the app opens from the app
   // menu I want all tracks and sensors closed"). One still to finish says so in its line of the list.
@@ -2145,6 +2168,896 @@ private String deviceTileHtml() {
 </html>'''
 }
 
+// --- The layout map (2026-12-29, 2.4.1) ---------------------------------------------------------------------------
+// The owner's drawing of the layout with a dot for every real sensor, lit while a train is over it and fading after, so
+// the dots left behind show which way the train went ("build the live layout map with draggable sensor dots"). A stretch
+// of track is named "by clicking start and end points": the page finds the way between them along the drawing itself, so
+// any drawing with track darker than its white background will do. Linked to one of the app's tracks, a stretch shows
+// that track's state and countdown. The map only shows: nothing on it turns anything on or off.
+//
+// The owner's signals are marked on it as well (2026-12-29: "2 track signal bridges, 1 track signal stands, dwarf
+// signals"), as many of each as there are, in atomicState.mapSignals: pictures of where they stand, linked to nothing.
+//
+// The drawing is a file the owner puts in File Manager, not part of the app, as the app is published. Places are in
+// ten-thousandths of the drawing's width and height, so a larger copy of the same drawing keeps them. A sensor's are
+// saved with the sensor (s3_map1 for its Device 1), and the stretches together in atomicState.mapSections.
+
+private String mapDeviceId() {
+  return "modelTrainController-" + app.id + "-map"
+}
+
+private mapDevice() {
+  return getChildDevice(mapDeviceId())
+}
+
+private String mapPicture() {
+  return settings.mapPicture?.trim() ?: "layout.png"
+}
+
+private boolean mapPictureNamed() {
+  return mapPicture() ==~ /[A-Za-z0-9._-]+/
+}
+
+private void mapPageSection() {
+  section("<b>Layout Map</b>") {
+    paragraph "A drawing of your layout with a dot for each sensor. A dot is green while a train is over its sensor and " +
+              "fades from orange for 30 seconds after, so you can see where the train is and which way it is going."
+    input(name: "mapPicture", type: "text", title: "File name of the drawing in the hub's File Manager",
+          description: "A PNG, JPG or SVG on a white background. Upload it under Settings, File Manager",
+          defaultValue: "layout.png", required: false, submitOnChange: true)
+    if (!mapPictureNamed()) {
+      paragraph "<b>That file name cannot be used.</b> Use letters, numbers, dots, dashes and underscores only."
+    }
+    input(name: "layoutMap", type: "bool", title: "Put the map on the dashboards chosen under Everything Else",
+          defaultValue: false, submitOnChange: true)
+    String token = atomicState.accessToken
+    if (token) {
+      paragraph "<a href='/apps/api/" + app.id + "/map?access_token=" + token + "' target='_blank'><b>Open the map</b></a> " +
+                "to put the sensors and signals in their places and to name the tracks. On a dashboard the map can only be looked at."
+    } else {
+      paragraph "Turn on OAuth for Model Train Controller in Apps Code to use the map."
+    }
+  }
+}
+
+// Its tile needs a device to hang on. The contact sensor driver has the "tile" attribute and no commands, so nothing can
+// be turned on through it and the owner has no other driver to install.
+private void setUpMap() {
+  def device = mapDevice()
+  if (!settings.layoutMap) {
+    if (device) {
+      queueTileRemoval([device.id.toString()])
+      deleteChildDevice(mapDeviceId())
+      log.info "Layout map: taken off the dashboards"
+    }
+    return
+  }
+  if (!device) {
+    device = addChildDevice("modelTrainController", "Model Train Controller Contact Sensor", mapDeviceId(),
+                            [name: "Virtual - Layout Map", label: "Virtual - Layout Map", isComponent: false])
+    log.info "Layout map: created its virtual device"
+  }
+  String token = atomicState.accessToken
+  device.sendEvent(name: "tile", value: !token ? "Turn on OAuth for Model Train Controller in Apps Code" :
+                   "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id +
+                   "/map?access_token=" + token + "&amp;v=" + (appVersion() + mapPicture()).hashCode() +
+                   "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>")
+}
+
+private List mapSections() {
+  return (atomicState.mapSections ?: []) as List
+}
+
+private List mapSignals() {
+  return (atomicState.mapSignals ?: []) as List
+}
+
+// One dot for each real sensor: a sensor's Device 2 is somewhere else on the layout, unless it is Device 1 again.
+private List mapDots(boolean master) {
+  List dots = []
+  sensorList().each { c ->
+    def first = realSensor(c, 1)
+    [1, 2].each { i ->
+      def real = i == 1 ? first : realSensor(c, 2)
+      if (!real || (i == 2 && first && first.id == real.id)) return
+      Long seen = atomicState[sKey(c, "seen" + i)] as Long
+      dots << [id: c + "-" + i, mark: i == 1 ? c.toString() : c + "b", name: sSetting(c, "name" + i) ?: real.displayName,
+               at: atomicState[sKey(c, "map" + i)], on: master && isClosed(real), ago: seen == null ? null : now() - seen]
+    }
+  }
+  return dots
+}
+
+private String mapJson() {
+  boolean master = masterIsOn()
+  List tracks = trackList().findAll { trackSwitch(it) }
+  List stretches = mapSections().collect { s ->
+    Integer n = tracks.find { it.toString() == s.track?.toString() }
+    Map next = n == null ? null : nextChange(n)
+    [id: s.id, name: s.name, track: n, path: s.path, phase: n == null ? null : phase(n),
+     left: next ? (next.at as Long) - now() : null, to: next?.to]
+  }
+  return groovy.json.JsonOutput.toJson([master: master, dots: mapDots(master), signals: mapSignals(), sections: stretches,
+                                       tracks: tracks.collect { [n: it, name: trackName(it)] }])
+}
+
+private mapAnswer() {
+  return render(status: 200, contentType: "application/json", data: mapJson())
+}
+
+private mapRefused(String why) {
+  return render(status: 400, contentType: "text/plain", data: why)
+}
+
+def mapPage() {
+  String picture = mapPictureNamed() ? mapPicture() : "layout.png"
+  // The state is written into a script, where a name with a tag in it must not end the script.
+  return render(status: 200, contentType: "text/html", data: mapHtml().replace("MAP_PICTURE", picture)
+                .replace("TRACK_BLUE", trackBlue()).replace("MAP_STATE", mapJson().replace("<", "\\x3c")))
+}
+
+def mapState() {
+  return mapAnswer()
+}
+
+// "1234,5678", or null if it is anything else or off the drawing.
+private List mapPoint(String text) {
+  if (!(text ==~ /[0-9]{1,5},[0-9]{1,5}/)) return null
+  List point = text.tokenize(",").collect { it as Integer }
+  return point.any { it > 10000 } ? null : point
+}
+
+// A sensor's dot let go somewhere on the drawing, or off it, which takes it off the map.
+def mapPlace() {
+  String id = params.id
+  if (!(id ==~ /[0-9]{1,3}-[12]/)) return mapRefused("No such sensor")
+  List parts = id.tokenize("-").collect { it as Integer }
+  if (!sensorList().contains(parts[0])) return mapRefused("No such sensor")
+  List point = null
+  if (params.at) {
+    point = mapPoint(params.at as String)
+    if (point == null) return mapRefused("Not a place on the map")
+  }
+  atomicState[sKey(parts[0], "map" + parts[1])] = point
+  return mapAnswer()
+}
+
+// A new signal, or one already there moved, turned or taken off. What is not sent stays as it was.
+def mapSignal() {
+  List signals = mapSignals().collect { it }
+  String id = params.id
+  Map old = id ? signals.find { it.id.toString() == id } : null
+  if (id && !old) return mapRefused("No such signal")
+  if (old && params.off) {
+    atomicState.mapSignals = signals.findAll { it.id.toString() != id }
+    return mapAnswer()
+  }
+  String kind = old ? old.kind : params.kind
+  if (!(kind in ["bridge", "stand", "dwarf"])) return mapRefused("No such kind of signal")
+  List point = params.at ? mapPoint(params.at as String) : old?.at as List
+  if (point == null) return mapRefused("Not a place on the map")
+  if (params.turn && !(params.turn ==~ /[0-9]{1,3}/)) return mapRefused("Not a turn")
+  int turn = params.turn ? (params.turn as Integer) % 360 : (old?.turn ?: 0) as Integer
+  if (!old && signals.size() >= 100) return mapRefused("The map holds 100 signals")
+  int next = 1
+  signals.each { next = Math.max(next, (it.id as Integer) + 1) }
+  Map changed = [id: old ? old.id : next, kind: kind, at: point, turn: turn]
+  atomicState.mapSignals = old ? signals.collect { it.id.toString() == id ? changed : it } : signals + [changed]
+  return mapAnswer()
+}
+
+// A new stretch of track, or a new name or track for one already there, which keeps its path if none is sent.
+def mapName() {
+  List stretches = mapSections().collect { it }
+  String id = params.id
+  Map old = id ? stretches.find { it.id.toString() == id } : null
+  if (id && !old) return mapRefused("No such stretch of track")
+  String name = params.name?.trim()
+  if (!name) return mapRefused("Give it a name")
+  String path = params.path ?: old?.path
+  List points = (path ?: "").tokenize(" ")
+  if (points.size() < 2 || points.size() > 200 || points.any { mapPoint(it) == null }) return mapRefused("No path along the track")
+  if (!old && stretches.size() >= 100) return mapRefused("The map holds 100 stretches of track")
+  Integer track = trackList().find { it.toString() == params.track }
+  int next = 1
+  stretches.each { next = Math.max(next, (it.id as Integer) + 1) }
+  Map changed = [id: old ? old.id : next, name: name.take(60), track: track, path: path]
+  atomicState.mapSections = old ? stretches.collect { it.id.toString() == id ? changed : it } : stretches + [changed]
+  log.info "Layout map: ${changed.name} ${old ? 'changed' : 'added'}"
+  return mapAnswer()
+}
+
+def mapForget() {
+  atomicState.mapSections = mapSections().findAll { it.id.toString() != params.id }
+  return mapAnswer()
+}
+
+private String mapHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Layout Map</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; overflow: hidden; background: #fff; color: #222;
+               font-family: Roboto, Arial, sans-serif; font-size: 14px; }
+  body { display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  #bar, #form, #tray { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px;
+                       margin: 0; background: #eef1f5; border-bottom: 1px solid #cdd3db; }
+  button, input, select { font: inherit; min-height: 36px; padding: 4px 12px; border: 1px solid #8a94a3;
+                          border-radius: 6px; background: #fff; color: #222; }
+  button { cursor: pointer; }
+  button[aria-pressed=true], button.main { background: #1f5fa8; border-color: #1f5fa8; color: #fff; }
+  :focus-visible { outline: 3px solid #1f5fa8; outline-offset: 2px; }
+  #hint { flex: 1 1 200px; }
+  #room { flex: 1 1 0; min-height: 0; position: relative; }
+  #stage { position: absolute; }
+  #picture, #lines { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #picture { user-select: none; -webkit-user-drag: none; }
+  #lines { overflow: visible; pointer-events: none; }
+  #lines polyline { fill: none; stroke-linecap: round; stroke-linejoin: round; opacity: .55; }
+  .naming #stage { cursor: crosshair; }
+  .label { position: absolute; transform: translate(-50%, -50%); padding: 2px 7px; border: 0; border-radius: 10px;
+           min-height: 0; color: #fff; text-align: center; font-weight: 500; line-height: 1.25; white-space: nowrap;
+           font-variant-numeric: tabular-nums; pointer-events: none; }
+  .own .label { pointer-events: auto; }
+  .naming .label, .moving .label { pointer-events: none; opacity: .5; }
+  .dot { position: absolute; transform: translate(-50%, -50%); padding: 0; min-height: 0; border-radius: 50%;
+         border: 2px solid #222; background: #fff; color: #111; font-weight: 700; line-height: 1; cursor: default; }
+  .naming .dot { pointer-events: none; opacity: .5; }
+  .moving .dot { cursor: grab; touch-action: none; }
+  .dot.on { box-shadow: 0 0 0 4px rgba(46, 158, 79, .45); }
+  .dot.last { border-color: #c2410c; border-width: 3px; }
+  #tray { min-height: 60px; border-top: 1px solid #cdd3db; border-bottom: 0; }
+  #tray .dot { position: static; transform: none; flex: none; }
+  #tray span { display: inline-flex; align-items: center; gap: 5px; }
+  /* A signal lies the way its owner turned it. */
+  .signal { position: absolute; padding: 0; min-height: 0; border: 0; border-radius: 3px; background: none; cursor: default; }
+  .signal svg { display: block; width: 100%; height: 100%; pointer-events: none; }
+  .naming .signal { pointer-events: none; opacity: .5; }
+  .moving .signal { cursor: grab; touch-action: none; }
+  #tray .signal { position: static; flex: none; }
+  #tray b { flex: 1 0 100%; font-weight: 500; }
+  .end { position: absolute; width: 14px; height: 14px; transform: translate(-50%, -50%); border-radius: 50%;
+         background: #7c2d92; border: 2px solid #fff; pointer-events: none; }
+  #news { flex: none; min-height: 22px; padding: 2px 8px; font-size: 13px; overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; }
+  #missing { padding: 20px; }
+</style>
+</head>
+<body>
+<div id="bar" hidden>
+  <button id="move" type="button" aria-pressed="false">Place sensors and signals</button>
+  <button id="nameit" type="button" aria-pressed="false">Name a track</button>
+  <span id="hint" role="status"></span>
+</div>
+<form id="form" hidden>
+  <label>Name <input id="title" maxlength="60" autocomplete="off"></label>
+  <label>Shows the state of <select id="track"></select></label>
+  <button class="main" type="submit">Save</button>
+  <button id="other" type="button">Other route</button>
+  <button id="remove" type="button">Remove</button>
+  <button id="cancel" type="button">Cancel</button>
+</form>
+<div id="room"><div id="stage">
+  <img id="picture" alt="Drawing of the train layout" draggable="false">
+  <svg id="lines" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <div id="marks"></div>
+</div><p id="missing" hidden>The drawing MAP_PICTURE could not be shown. Upload it to the hub under Settings, File Manager,
+  with exactly that name, or change the name in the app under Layout Map.</p></div>
+<div id="news"></div>
+<div id="tray" hidden></div>
+<script>
+  var state = MAP_STATE;
+  var received = Date.now(), asked = Date.now();
+  var FADE = 30000;
+  var ALL = 10000;
+  // Changes are made on the map's own page and never on a dashboard, where a touch in passing would move things.
+  var own = window.self === window.top;
+  var mode = "";
+  var ends = [], route = null, tried = [], editing = null, dragging = null, failed = "";
+  var newsUntil = 0, changes = 0, grid = null;
+  function $(id) { return document.getElementById(id); }
+  var picture = $("picture"), stage = $("stage"), marks = $("marks"), lines = $("lines"), tray = $("tray");
+
+  // --- The signals
+  // Each kind's name, its size as a part of the map's width, and its picture: a bridge spans two tracks with a head over
+  // each, a stand is a post with one head, and a dwarf is a low head on the ground (2026-12-29).
+  var KINDS = {
+    bridge: { name: "2-track signal bridge", wide: 0.085, high: 0.034, box: "0 0 100 40",
+      art: "<path d='M6 40V8H94V40' fill='none' stroke='#222' stroke-width='6'/><path d='M6 16H94' stroke='#222' stroke-width='3'/>" +
+           "<rect x='22' y='2' width='16' height='32' rx='5' fill='#111' stroke='#fff'/><rect x='62' y='2' width='16' height='32' rx='5' fill='#111' stroke='#fff'/>" +
+           "<circle cx='30' cy='11' r='5' fill='#22c55e'/><circle cx='30' cy='25' r='5' fill='#ef4444'/><circle cx='70' cy='11' r='5' fill='#22c55e'/><circle cx='70' cy='25' r='5' fill='#ef4444'/>" },
+    stand: { name: "1-track signal stand", wide: 0.02, high: 0.05, box: "0 0 24 60",
+      art: "<path d='M12 30V58M4 57H20' stroke='#222' stroke-width='5'/><rect x='3' y='1' width='18' height='37' rx='6' fill='#111' stroke='#fff'/>" +
+           "<circle cx='12' cy='8' r='4.5' fill='#22c55e'/><circle cx='12' cy='19.5' r='4.5' fill='#facc15'/><circle cx='12' cy='31' r='4.5' fill='#ef4444'/>" },
+    dwarf: { name: "Dwarf signal", wide: 0.022, high: 0.026, box: "0 0 26 30",
+      art: "<path d='M1 28H25' stroke='#222' stroke-width='4'/><rect x='5' y='1' width='16' height='26' rx='6' fill='#111' stroke='#fff'/>" +
+           "<circle cx='13' cy='8' r='4.5' fill='#22c55e'/><circle cx='13' cy='20' r='4.5' fill='#ef4444'/>" }
+  };
+
+  function signalButton(kind, turn, key) {
+    var what = KINDS[kind], w = Math.max(700, stage.clientWidth), button = document.createElement("button");
+    button.type = "button";
+    button.className = "signal";
+    button.dataset.key = key;
+    button.title = what.name;
+    button.setAttribute("aria-label", what.name);
+    button.style.width = what.wide * w + "px";
+    button.style.height = what.high * w + "px";
+    button.innerHTML = "<svg viewBox='" + what.box + "' aria-hidden='true'>" + what.art + "</svg>";
+    if (turn != null) button.style.transform = "translate(-50%, -50%) rotate(" + turn + "deg)";
+    return button;
+  }
+
+  function drawSignals() {
+    state.signals.forEach(function (signal) {
+      var button = signalButton(signal.kind, signal.turn, "signal" + signal.id);
+      button.onpointerdown = function (event) {
+        lift(event, button, function (at) { putSignal(signal, at); }, function () { turnSignal(signal); });
+      };
+      button.onkeydown = function (event) {
+        if (mode !== "move") return;
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); turnSignal(signal); }
+        else if (event.key === "Delete") putSignal(signal, null);
+        else nudge(event, signal.at, function (at) { putSignal(signal, at); });
+      };
+      place(button, signal.at[0], signal.at[1]);
+      marks.appendChild(button);
+    });
+  }
+
+  // One of each kind waits in the tray, and dragging it leaves another there.
+  function traySignals() {
+    var heading = document.createElement("b");
+    heading.textContent = "Signals: drag as many of each onto the map as you have. Click one there to turn it.";
+    tray.appendChild(heading);
+    Object.keys(KINDS).forEach(function (kind) {
+      var item = document.createElement("span"), button = signalButton(kind, null, "new" + kind);
+      function add(at) { if (at) ask("/signal", "POST", "&kind=" + kind + "&at=" + at.join(",") + "&turn=0").catch(trouble); }
+      button.onpointerdown = function (event) { lift(event, button, add); };
+      button.onkeydown = function (event) { nudge(event, null, add); };
+      item.appendChild(button);
+      item.appendChild(document.createTextNode(KINDS[kind].name));
+      tray.appendChild(item);
+    });
+  }
+
+  function putSignal(signal, at) {
+    if (at) signal.at = at;
+    else state.signals = state.signals.filter(function (other) { return other !== signal; });
+    draw();
+    ask("/signal", "POST", "&id=" + signal.id + (at ? "&at=" + at.join(",") : "&off=1")).catch(trouble);
+  }
+
+  function turnSignal(signal) {
+    signal.turn = (signal.turn + 15) % 360;
+    draw();
+    ask("/signal", "POST", "&id=" + signal.id + "&turn=" + signal.turn).catch(trouble);
+  }
+
+  // --- Drawing the map
+
+  function fit() {
+    var room = $("room");
+    if (!picture.naturalWidth) return;
+    var scale = Math.min(room.clientWidth / picture.naturalWidth, room.clientHeight / picture.naturalHeight);
+    var w = picture.naturalWidth * scale, h = picture.naturalHeight * scale;
+    stage.style.width = w + "px";
+    stage.style.height = h + "px";
+    stage.style.left = (room.clientWidth - w) / 2 + "px";
+    stage.style.top = (room.clientHeight - h) / 2 + "px";
+    draw();
+  }
+
+  function two(number) { return (number < 10 ? "0" : "") + number; }
+
+  function clock(ms) {
+    var seconds = Math.max(0, Math.ceil(ms / 1000));
+    var hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds / 60) % 60;
+    return (hours ? hours + ":" + two(minutes) : minutes) + ":" + two(seconds % 60);
+  }
+
+  function points(path) {
+    return path.split(" ").map(function (pair) { return pair.split(",").map(Number); });
+  }
+
+  function place(element, x, y) {
+    element.style.left = x / ALL * 100 + "%";
+    element.style.top = y / ALL * 100 + "%";
+  }
+
+  // Halfway along the path as it looks on the screen, for its name.
+  function middle(list) {
+    var w = stage.clientWidth, h = stage.clientHeight, total = 0, i, run;
+    function step(i) { return Math.hypot((list[i][0] - list[i - 1][0]) * w, (list[i][1] - list[i - 1][1]) * h); }
+    for (i = 1; i < list.length; i++) total += step(i);
+    run = total / 2;
+    for (i = 1; i < list.length; i++) {
+      var s = step(i);
+      if (s > 0 && run <= s) return [list[i - 1][0] + (list[i][0] - list[i - 1][0]) * run / s,
+                                     list[i - 1][1] + (list[i][1] - list[i - 1][1]) * run / s];
+      run -= s;
+    }
+    return list[0];
+  }
+
+  function look(section) {
+    if (section.track == null) return ["#5b6472", ""];
+    var time = section.left != null && section.to ? " " + clock(section.left - (Date.now() - received)) + " to " + section.to : "";
+    if (!state.master) return ["#5b6472", "Master is off"];
+    if (section.phase === "running") return ["#237a3c", "On" + time];
+    if (section.phase === "delay" || section.phase === "resting") return ["#9a6700", "Off" + time];
+    return ["TRACK_BLUE", "Off"];
+  }
+
+  function line(path, colour, width) {
+    var p = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    var w = stage.clientWidth, h = stage.clientHeight;
+    p.setAttribute("points", points(path).map(function (q) { return q[0] / ALL * w + "," + q[1] / ALL * h; }).join(" "));
+    p.style.stroke = colour;
+    p.style.strokeWidth = width + "px";
+    lines.appendChild(p);
+  }
+
+  function dotColour(dot) {
+    if (dot.on) return "#4ade80";
+    if (dot.age == null || dot.age > FADE) return "#ffffff";
+    var part = Math.max(0, dot.age) / FADE;
+    return "rgb(255," + Math.round(140 + 115 * part) + "," + Math.round(40 + 215 * part) + ")";
+  }
+
+  function draw() {
+    if (dragging) return;
+    // Redrawing takes the focus with it, so a dot being moved by the arrow keys is given it back.
+    var focus = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.key : null;
+    var w = stage.clientWidth, thick = Math.max(4, w * 0.013), size = Math.max(16, w * 0.024);
+    document.body.className = (own ? "own " : "") + (mode === "name" ? "naming" : mode === "move" ? "moving" : "");
+    marks.textContent = "";
+    lines.textContent = "";
+    lines.setAttribute("viewBox", "0 0 " + (w || 1) + " " + (stage.clientHeight || 1));
+
+    state.sections.forEach(function (section) {
+      if (editing && editing.id === section.id) return;
+      var how = look(section), at = middle(points(section.path));
+      line(section.path, how[0], thick);
+      var label = document.createElement(own ? "button" : "div");
+      label.className = "label";
+      label.dataset.key = "section" + section.id;
+      label.textContent = section.name + (how[1] ? ": " + how[1] : "");
+      label.style.background = how[0];
+      label.style.fontSize = Math.max(10, Math.min(15, w * 0.014)) + "px";
+      if (own) {
+        label.type = "button";
+        label.title = "Change or remove " + section.name;
+        label.onclick = function () { if (!mode) edit(section); };
+      }
+      place(label, at[0], at[1]);
+      marks.appendChild(label);
+    });
+    if (route) line(route, "#7c2d92", thick * 1.2);
+    ends.forEach(function (end) {
+      var mark = document.createElement("div");
+      mark.className = "end";
+      place(mark, end[0], end[1]);
+      marks.appendChild(mark);
+    });
+
+    drawSignals();
+    var last = null;
+    state.dots.forEach(function (dot) {
+      dot.age = dot.on ? 0 : (dot.ago == null ? null : dot.ago + Date.now() - received);
+      if (dot.age != null && (!last || dot.age < last.age)) last = dot;
+    });
+    tray.textContent = "";
+    if (mode === "move") {
+      var heading = document.createElement("b");
+      heading.textContent = !state.dots.length ? "Sensors: none yet. Add them in the app under Sensors, then come back." :
+        state.dots.every(function (dot) { return dot.at; }) ? "Sensors: all are on the map." : "Sensors: drag each to its place.";
+      tray.appendChild(heading);
+    }
+    state.dots.forEach(function (dot) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "dot" + (dot.on ? " on" : "") + (dot === last ? " last" : "");
+      button.dataset.key = "dot" + dot.id;
+      button.textContent = dot.mark;
+      button.title = dot.name;
+      button.setAttribute("aria-label", "Sensor " + dot.mark + ", " + dot.name + (dot.on ? ", train here" : ""));
+      button.style.background = dotColour(dot);
+      button.style.width = button.style.height = size + "px";
+      button.style.fontSize = size * (dot.mark.length > 2 ? 0.38 : 0.5) + "px";
+      button.onpointerdown = function (event) { lift(event, button, function (at) { put(dot, at); }); };
+      button.onkeydown = function (event) { nudge(event, dot.at, function (at) { put(dot, at); }); };
+      button.onclick = function () { if (!mode) news(dot.mark + ". " + dot.name + ", " + lately(dot)); };
+      if (dot.at) {
+        place(button, dot.at[0], dot.at[1]);
+        marks.appendChild(button);
+      } else if (mode === "move") {
+        var item = document.createElement("span");
+        item.appendChild(button);
+        item.appendChild(document.createTextNode(dot.name));
+        tray.appendChild(item);
+      }
+    });
+    if (mode === "move") traySignals();
+    if (focus) {
+      var again = document.querySelector("[data-key='" + focus + "']");
+      if (again) again.focus({ preventScroll: true });
+    }
+    if (Date.now() > newsUntil) {
+      $("news").textContent = failed || (!state.master ? "Master is off, so the sensors are not watched" :
+                                         last ? "Last sensor: " + last.name + ", " + lately(last) : "No train has passed a sensor yet");
+    }
+  }
+
+  function lately(dot) {
+    if (dot.on) return "train here now";
+    if (dot.age == null) return "not triggered yet";
+    var s = Math.round(dot.age / 1000);
+    if (s < 60) return s + (s === 1 ? " second ago" : " seconds ago");
+    if (s < 3600) return Math.round(s / 60) + " min ago";
+    return "over an hour ago";
+  }
+
+  function news(text) {
+    $("news").textContent = text;
+    newsUntil = Date.now() + 6000;
+  }
+
+  // --- Talking to the app
+
+  function ask(path, method, more) {
+    asked = Date.now();
+    if (method === "POST") changes++;
+    var mine = changes;
+    return fetch(location.pathname + path + location.search + (more || ""), { method: method, cache: "no-store" })
+      .then(function (reply) {
+        if (!reply.ok) return reply.text().then(function (why) { throw new Error(why || reply.status); });
+        return reply.json();
+      })
+      .then(function (answer) {
+        failed = "";
+        // An answer asked for before a change would put the dot back where it was for a moment, and one that comes
+        // in the middle of a drag would leave the drag holding a dot no longer in use.
+        if (mine !== changes || dragging) return;
+        state = answer;
+        received = Date.now();
+        draw();
+      });
+  }
+
+  function trouble(error) { news("Not saved: " + (error.message || "no answer from the hub")); }
+
+  // --- Moving the sensors
+
+  function where(event) {
+    var box = stage.getBoundingClientRect();
+    return [Math.round((event.clientX - box.left) / box.width * ALL), Math.round((event.clientY - box.top) / box.height * ALL)];
+  }
+
+  function inside(at) { return at[0] >= 0 && at[1] >= 0 && at[0] <= ALL && at[1] <= ALL; }
+
+  function put(dot, at) {
+    dot.at = at;
+    draw();
+    ask("/place", "POST", "&id=" + dot.id + (at ? "&at=" + at.join(",") : "")).catch(trouble);
+  }
+
+  // done is given the place it was let go, or null if that is off the map; click is for a press that never moved.
+  function lift(event, button, done, click) {
+    if (mode !== "move" || dragging || event.button > 0) return;
+    event.preventDefault();
+    button.focus();
+    dragging = button;
+    var moved = false, x = event.clientX, y = event.clientY;
+    // A copy follows the finger: a touch ends if the button it began on is taken out of the tray.
+    var ghost = button.cloneNode(true);
+    if (!ghost.style.transform) ghost.style.transform = "translate(-50%, -50%)";
+    function follow(e) {
+      if (!moved && Math.hypot(e.clientX - x, e.clientY - y) < 4) return;
+      if (!moved) { marks.appendChild(ghost); button.style.opacity = 0.3; }
+      moved = true;
+      var at = where(e);
+      place(ghost, at[0], at[1]);
+    }
+    function drop(e) {
+      window.removeEventListener("pointermove", follow);
+      window.removeEventListener("pointerup", drop);
+      window.removeEventListener("pointercancel", drop);
+      dragging = null;
+      draw();
+      if (e.type === "pointercancel") return;
+      var at = where(e);
+      if (moved) done(inside(at) ? at : null);
+      else if (click) click();
+    }
+    window.addEventListener("pointermove", follow);
+    window.addEventListener("pointerup", drop);
+    window.addEventListener("pointercancel", drop);
+  }
+
+  function nudge(event, from, done) {
+    var by = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[event.key];
+    if (mode !== "move" || !by) return;
+    event.preventDefault();
+    var at = from ? [from[0] + by[0], from[1] + by[1]] : [ALL / 2, ALL / 2];
+    if (inside(at)) done(at);
+  }
+
+  // --- Finding the way along the track
+  // The drawing is read into a grid. Track is whatever is not white, with the small white circles at the joints filled
+  // in. The way is then found as a train would go: in short steps, each turning only a little, so that it runs straight
+  // over a crossing and never turns back on itself at a switch.
+
+  function readGrid() {
+    var W = 540, H = Math.max(1, Math.round(W * picture.naturalHeight / picture.naturalWidth)), i, x, y;
+    if (H > 900) { W = Math.round(W * 900 / H); H = 900; }
+    var canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    var context = canvas.getContext("2d");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, W, H);
+    context.imageSmoothingQuality = "high";
+    context.drawImage(picture, 0, 0, W, H);
+    var data = context.getImageData(0, 0, W, H).data, track = new Uint8Array(W * H);
+    for (i = 0; i < W * H; i++) track[i] = (data[i * 4] + data[i * 4 + 1] + data[i * 4 + 2]) / 3 < 225 ? 1 : 0;
+    // How far each cell is from the nearest of a kind, by two sweeps.
+    function distance(kind) {
+      var d = new Float32Array(W * H);
+      for (i = 0; i < W * H; i++) d[i] = track[i] === kind ? 0 : 1e6;
+      function near(at, x, y, by) { if (x >= 0 && y >= 0 && x < W && y < H) d[at] = Math.min(d[at], d[y * W + x] + by); }
+      for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+        i = y * W + x; near(i, x - 1, y, 1); near(i, x, y - 1, 1); near(i, x - 1, y - 1, 1.4); near(i, x + 1, y - 1, 1.4);
+      }
+      for (y = H - 1; y >= 0; y--) for (x = W - 1; x >= 0; x--) {
+        i = y * W + x; near(i, x + 1, y, 1); near(i, x, y + 1, 1); near(i, x + 1, y + 1, 1.4); near(i, x - 1, y + 1, 1.4);
+      }
+      return d;
+    }
+    // Out by three cells and back again: a circle or a hairline gap is filled, the space between two tracks is not.
+    var out = distance(1);
+    for (i = 0; i < W * H; i++) track[i] = out[i] <= 3 ? 1 : 0;
+    var back = distance(0);
+    for (i = 0; i < W * H; i++) track[i] = back[i] > 3 ? 1 : 0;
+    var number = new Int32Array(W * H).fill(-1), cells = [];
+    for (i = 0; i < W * H; i++) if (track[i]) { number[i] = cells.length; cells.push(i); }
+    return { W: W, H: H, number: number, cells: cells, middle: distance(0) };
+  }
+
+  // The middle of the track nearest to a click, or null if there is none near.
+  function snap(at) {
+    var g = grid, cx = at[0] / ALL * g.W, cy = at[1] / ALL * g.H, best = null, bestCost = 1e9, reach = 14;
+    for (var y = Math.max(0, Math.floor(cy - reach)); y < Math.min(g.H, cy + reach); y++) {
+      for (var x = Math.max(0, Math.floor(cx - reach)); x < Math.min(g.W, cx + reach); x++) {
+        var i = y * g.W + x, away = Math.hypot(x - cx, y - cy);
+        if (g.number[i] < 0 || away > reach) continue;
+        var cost = away - 1.5 * Math.min(4, g.middle[i]);
+        if (cost < bestCost) { bestCost = cost; best = [x, y]; }
+      }
+    }
+    return best;
+  }
+
+  function findWay(from, to, avoid) {
+    var g = grid, WAYS = 32, STEP = 5, count = g.cells.length, h, k;
+    var before = new Int32Array(count * WAYS).fill(-2), cost = new Int32Array(count * WAYS).fill(2147483647);
+    var done = new Uint8Array(count * WAYS), queue = [], worn = new Uint8Array(count);
+    // A way already offered costs more to follow again, so the next one goes another way where it can.
+    avoid.forEach(function (old) {
+      old.slice(3, -3).forEach(function (p) {
+        for (var y = p[1] - 7; y <= p[1] + 7; y++) for (var x = p[0] - 7; x <= p[0] + 7; x++) {
+          var n = x < 0 || y < 0 || x >= g.W || y >= g.H ? -1 : g.number[y * g.W + x];
+          if (n >= 0) worn[n] = 1;
+        }
+      });
+    });
+    function add(at, value, parent) {
+      if (value >= cost[at]) return;
+      cost[at] = value;
+      before[at] = parent;
+      (queue[value] = queue[value] || []).push(at);
+    }
+    // Start and end in one place means all the way round.
+    var round = Math.hypot(from[0] - to[0], from[1] - to[1]) < 8;
+    var first = g.number[from[1] * g.W + from[0]];
+    for (h = 0; h < WAYS; h++) add(first * WAYS + h, 0, -1);
+    for (var value = 0; value < queue.length; value++) {
+      if (!queue[value]) continue;
+      for (k = 0; k < queue[value].length; k++) {
+        var at = queue[value][k];
+        if (done[at]) continue;
+        done[at] = 1;
+        var cell = g.cells[Math.floor(at / WAYS)], x = cell % g.W, y = Math.floor(cell / g.W);
+        h = at % WAYS;
+        if (Math.hypot(x - to[0], y - to[1]) <= 4 && (!round || value > 400)) {
+          var way = [];
+          for (var s = at; s >= 0; s = before[s]) {
+            cell = g.cells[Math.floor(s / WAYS)];
+            way.push([cell % g.W, Math.floor(cell / g.W)]);
+          }
+          return way.reverse();
+        }
+        for (var turn = -1; turn <= 1; turn++) {
+          var next = (h + turn + WAYS) % WAYS, angle = next * 2 * Math.PI / WAYS;
+          var nx = Math.round(x + STEP * Math.cos(angle)), ny = Math.round(y + STEP * Math.sin(angle));
+          if (nx < 0 || ny < 0 || nx >= g.W || ny >= g.H) continue;
+          var n = g.number[ny * g.W + nx], half = g.number[((y + ny) >> 1) * g.W + ((x + nx) >> 1)];
+          if (n < 0 || half < 0) continue;
+          var price = 50 + (turn ? 2 : 0) + Math.round(25 * Math.max(0, 3.5 - g.middle[ny * g.W + nx]));
+          add(n * WAYS + next, value + price * (worn[n] ? 12 : 1), at);
+        }
+      }
+      queue[value] = null;
+    }
+    return null;
+  }
+
+  // Only the points needed to keep within a fraction of a cell of the way found: a few dozen, not hundreds.
+  function thin(list, slack) {
+    if (list.length < 3) return list;
+    var a = list[0], b = list[list.length - 1], far = 0, at = 0, length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    for (var i = 1; i < list.length - 1; i++) {
+      var p = list[i], off = length < 0.01 ? Math.hypot(p[0] - a[0], p[1] - a[1]) :
+        Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / length;
+      if (off > far) { far = off; at = i; }
+    }
+    if (far <= slack) return [a, b];
+    return thin(list.slice(0, at + 1), slack).slice(0, -1).concat(thin(list.slice(at), slack));
+  }
+
+  function toMap(p) { return [Math.round((p[0] + 0.5) / grid.W * ALL), Math.round((p[1] + 0.5) / grid.H * ALL)]; }
+
+  // --- Naming a stretch of track
+
+  function setMode(next) {
+    mode = next;
+    ends = [];
+    route = null;
+    tried = [];
+    editing = null;
+    $("form").hidden = true;
+    tray.hidden = mode !== "move";
+    $("move").setAttribute("aria-pressed", mode === "move");
+    $("nameit").setAttribute("aria-pressed", mode === "name");
+    hint(mode === "move" ? "Drag things to their places, or off the map to take them away. Click the button again when done." :
+         mode === "name" ? "Click where the track starts." : "Click a track's name to change it.");
+    draw();
+    fit();
+  }
+
+  function hint(text) { $("hint").textContent = text; }
+
+  function form(section) {
+    var list = $("track");
+    list.textContent = "";
+    [{ n: "", name: "No track, only a name" }].concat(state.tracks).forEach(function (track) {
+      var option = document.createElement("option");
+      option.value = track.n;
+      option.textContent = track.name;
+      list.appendChild(option);
+    });
+    list.value = section && section.track != null ? section.track : "";
+    $("title").value = section ? section.name : "";
+    $("remove").hidden = !section;
+    $("other").hidden = !!section;
+    $("form").hidden = false;
+    fit();
+    $("title").focus();
+  }
+
+  function edit(section) {
+    editing = section;
+    route = section.path;
+    hint("Change its name or its track, then Save.");
+    form(section);
+  }
+
+  function search() {
+    var way = findWay(ends[0].cell, ends[1].cell, tried);
+    if (!way) return false;
+    tried.push(way);
+    way = [ends[0].cell].concat(way.slice(1), [ends[1].cell]);
+    var slack = 0.6, few = thin(way, slack);
+    while (few.length > 150) few = thin(way, slack *= 1.5);
+    route = few.map(function (p) { return toMap(p).join(","); }).join(" ");
+    return true;
+  }
+
+  stage.addEventListener("click", function (event) {
+    if (mode !== "name" || ends.length > 1) return;
+    try {
+      if (!grid) grid = readGrid();
+    } catch (e) {
+      hint("The drawing could not be read by this browser.");
+      return;
+    }
+    var cell = snap(where(event));
+    if (!cell) { hint("There is no track there. Click on the track itself."); return; }
+    var end = toMap(cell);
+    end.cell = cell;
+    ends.push(end);
+    if (ends.length === 1) {
+      hint("Now click where it ends. For a whole loop, click the same place again.");
+      draw();
+      return;
+    }
+    if (search()) {
+      hint("If this is not the way it goes, click Other route.");
+      form(null);
+    } else {
+      ends = [];
+      hint("No track was found joining those two. Click a start again.");
+      draw();
+    }
+  });
+
+  // The choice of a track fills in its name, if none has been typed.
+  $("track").onchange = function () {
+    if (!$("title").value.trim() && this.value) $("title").value = this.options[this.selectedIndex].textContent;
+  };
+  $("other").onclick = function () {
+    if (!search()) hint("There is no other route.");
+    draw();
+  };
+  $("cancel").onclick = function () { setMode(mode); };
+  $("remove").onclick = function () {
+    if (!editing || !window.confirm("Remove " + editing.name + " from the map?")) return;
+    ask("/forget", "POST", "&id=" + editing.id).then(function () { setMode(""); }).catch(trouble);
+  };
+  $("form").onsubmit = function (event) {
+    event.preventDefault();
+    var name = $("title").value.trim();
+    if (!name) { hint("Give it a name first."); $("title").focus(); return; }
+    var more = "&name=" + encodeURIComponent(name) + "&track=" + $("track").value +
+               (editing ? "&id=" + editing.id : "&path=" + encodeURIComponent(route));
+    ask("/name", "POST", more).then(function () { setMode(mode); }).catch(trouble);
+  };
+  $("move").onclick = function () { setMode(mode === "move" ? "" : "move"); };
+  $("nameit").onclick = function () { setMode(mode === "name" ? "" : "name"); };
+
+  // --- Starting up
+
+  // The dashboard's tile around this page, covered from edge to edge as the app's other tiles are.
+  function fillTile() {
+    try {
+      var frame = window.frameElement, tile = frame && frame.closest(".tile");
+      if (!tile) return;
+      tile.style.setProperty("position", "relative", "important");
+      tile.style.setProperty("padding", "0", "important");
+      tile.style.setProperty("overflow", "hidden", "important");
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
+        box.style.setProperty("position", "static", "important");
+      });
+      var title = tile.querySelector(".tile-title");
+      if (title) title.style.setProperty("visibility", "hidden", "important");
+    } catch (e) {}
+  }
+
+  picture.onload = function () { grid = null; fit(); };
+  picture.onerror = function () { stage.hidden = true; $("missing").hidden = false; $("bar").hidden = true; };
+  window.addEventListener("resize", fit);
+  $("bar").hidden = !own;
+  fillTile();
+  setMode("");
+  picture.src = "/local/MAP_PICTURE";
+
+  // Every 2 seconds: a train is over a sensor for a moment only, but the hub keeps when, so none is missed.
+  setInterval(function () {
+    fillTile();
+    if (document.hidden || dragging) return;
+    if (Date.now() - asked > 1900) ask("/state", "GET").catch(function () { failed = "No answer from the hub"; });
+    draw();
+  }, 1000);
+</script>
+</body>
+</html>'''
+}
+
 // --- Putting the tracks on dashboards ------------------------------------------------------------------------
 
 // Hubitat has no supported way for an app to change a dashboard. This asks the hub for the same pages its own dashboard
@@ -2300,6 +3213,10 @@ private List wantedTiles() {
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
     wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile"]
   }
+  // The layout map, last, as it is the largest (2026-12-29).
+  if (settings.layoutMap && mapDevice()) {
+    wanted << [device: mapDevice().id.toString(), template: "attribute", templateExtra: "tile", map: true]
+  }
   // One colour device on several channels' tracks is still one tile.
   return wanted.unique { tileName(it) }
 }
@@ -2380,11 +3297,16 @@ private Map withTiles(Map layout, List fresh) {
   }
   // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest.
   int row = firstRow
-  [fresh.findAll { !it.tall }, fresh.findAll { it.tall }].each { group ->
+  // The layout map is four tiles each way, or as wide as the dashboard if that is less (2026-12-29).
+  [fresh.findAll { !it.tall && !it.map }, fresh.findAll { it.tall }, fresh.findAll { it.map }].each { group ->
     if (!group) return
-    int tall = group[0].tall ? high * 2 : high
+    int tall = group[0].map ? high * 4 : (group[0].tall ? high * 2 : high)
+    if (group[0].map) {
+      wide = Math.min(columns, wide * 4)
+      perRow = 1
+    }
     group.eachWithIndex { tile, i ->
-      tiles << (tile.findAll { k, v -> k != "tall" } + [id: nextId, row: row + i.intdiv(perRow) * tall,
+      tiles << (tile.findAll { k, v -> !(k in ["tall", "map"]) } + [id: nextId, row: row + i.intdiv(perRow) * tall,
                                                          col: 1 + (i % perRow) * wide, rowSpan: tall, colSpan: wide])
       nextId++
     }
@@ -3351,6 +4273,8 @@ private void removeSensor(int c) {
   [1, 2].each { i ->
     atomicState[sKey(c, "lastReal" + i)] = null
     atomicState[sKey(c, "lastTrigger" + i)] = null
+    atomicState[sKey(c, "map" + i)] = null
+    atomicState[sKey(c, "seen" + i)] = null
   }
   atomicState[sKey(c, "done")] = null
   atomicState[sKey(c, "held")] = null
@@ -3842,6 +4766,8 @@ def sensorHandler(evt) {
       if (triggered && logEnable) log.debug "${sensorTitle(c)}: ${evt.displayName} was triggered, ignored with the master switch off"
       return
     }
+    // For the map, whatever the app makes of the trigger: a train went by (2026-12-29).
+    if (triggered) slots.each { atomicState[sKey(c, "seen" + it)] = now() }
     if (!triggered || !sensorComplete(c) || !sensorDevice(c, 1)) return
     // One sensor as both devices (2026-12-16): Device 2's while the channel holds, otherwise Device 1's.
     sensorActs(c, slots[0] as Integer, slots.size() > 1 ? [holding(c) ? 2 : 1] : slots, evt.displayName)
