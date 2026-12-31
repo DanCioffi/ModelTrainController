@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.9, also in appVersion() below. The driver has its own number.
+ * Version 2.4.10, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.9"
+  return "2.4.10"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -180,7 +180,7 @@ def mainPage() {
       }
     }
     }
-    groupRow("map", "Layout Map", settings.layoutMap ? "on its own dashboard" : "")
+    groupRow("map", "Layout Map", "")
     if (groupOpen("map")) mapPageSection()
     groupRow("other", "Everything Else", "dashboards, safety, logging")
     if (groupOpen("other")) {
