@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.4. It has its own number, apart from the app's.
+ * Version 1.5. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -32,6 +32,10 @@
  * this device since 1.4 as well ("I want Off, On & Set Level for each channel and not on the Shelly device"): each
  * output's own device has them. All Channels Off stays, to stop every train at once.
  *
+ * The Shelly can have two addresses, Ethernet and Wi-Fi (1.5, 2027-01-01: the owner moved it from one to the other, its
+ * address changed, and the hub could no longer turn a train off). Ethernet is used while it answers. What it does not
+ * answer is sent to Wi-Fi at once, and so is everything after it, with Ethernet tried again each minute.
+ *
  * First run on the owner's Shelly 2026-12-31, its output voltages right by meter 2027-01-01. Before any train goes on,
  * check each output with a meter, from the supply's + to the output. The Shelly's own password (authentication) must be
  * off: this driver does not sign in.
@@ -56,6 +60,7 @@ metadata {
 
     attribute "healthStatus", "enum", ["online", "offline", "unknown"]
     attribute "profile", "string"
+    attribute "connection", "string"
     attribute "current1", "number"
     attribute "current2", "number"
     attribute "current3", "number"
@@ -69,9 +74,13 @@ metadata {
   }
 
   preferences {
-    input name: "ipAddress", type: "text", title: "Shelly's IP address",
-          description: "As shown in the Shelly's own web page or your router, such as 192.168.1.50. Give it a fixed address in the router.",
-          required: true
+    // Still named ipAddress, so the address saved before there were two is kept.
+    input name: "ipAddress", type: "text", title: "Shelly's Ethernet (LAN) address",
+          description: "Used first whenever it answers. Such as 192.168.1.50, from the Shelly's own web page or your router. Leave it empty if there is no cable. Reserve it in the router.",
+          required: false
+    input name: "wifiAddress", type: "text", title: "Shelly's Wi-Fi address",
+          description: "Used if there is no Ethernet address, or when that one does not answer. Reserve it in the router.",
+          required: false
     input name: "firstTrack", type: "number", title: "First track number",
           description: "The output devices are Motor Control - Track this number to this number + 4. Use 6 on a second Shelly.",
           range: "1..995", defaultValue: 1
@@ -111,10 +120,27 @@ private boolean givenLabel(String label) {
   return label == null || label ==~ /Motor Control - Track \d+/
 }
 
-private String address() {
-  String ip = (settings.ipAddress ?: "").trim()
+private String cleaned(value) {
+  String ip = (value ?: "").toString().trim()
   ip = ip.replaceFirst(/^https?:\/\//, "")
   return ip.replaceAll(/\/+$/, "")
+}
+
+// The addresses entered, Ethernet first.
+private Map addresses() {
+  return ["Ethernet": cleaned(settings.ipAddress), "Wi-Fi": cleaned(settings.wifiAddress)].findAll { it.value }
+}
+
+// The one in use: Ethernet unless it was the other that last answered.
+private String connectionInUse() {
+  List names = addresses().keySet() as List
+  String last = asked[device.deviceNetworkId + "-via"]
+  return names.contains(last) ? last : (names ? names[0] : null)
+}
+
+private void useConnection(String name) {
+  if (connectionInUse() != name) log.warn "${device.displayName}: now using ${name}, ${addresses()[name]}"
+  asked[device.deviceNetworkId + "-via"] = name
 }
 
 // --- Lifecycle ----------------------------------------------------------------------------------------------------
@@ -154,8 +180,9 @@ void configure() {
   }
   createChannels()
   renameChannels(false)
-  if (!address()) {
-    log.warn "${device.displayName}: set the Shelly's IP address in Preferences and save"
+  asked.remove(device.deviceNetworkId + "-via")
+  if (!addresses()) {
+    log.warn "${device.displayName}: set the Shelly's Ethernet or Wi-Fi address in Preferences and save"
     return
   }
   state.misses = 0
@@ -267,9 +294,25 @@ void refresh() {
 // Passed over while the last reading is still unanswered, or at one a second they would pile up on a slow Shelly.
 void poll() {
   Long since = asked[device.deviceNetworkId + "-poll"] as Long
-  if (since != null && now() - since < 10000) return
+  if (since != null && now() - since < 12000) return
   asked[device.deviceNetworkId + "-poll"] = now()
   rpc("Shelly.GetStatus", [:], "pollReply")
+  tryEthernet()
+}
+
+// On Wi-Fi with an Ethernet address entered, asks that one once a minute whether it is back.
+private void tryEthernet() {
+  if (connectionInUse() != "Wi-Fi" || !addresses()["Ethernet"]) return
+  Long last = asked[device.deviceNetworkId + "-tried"] as Long
+  if (last != null && now() - last < 60000) return
+  asked[device.deviceNetworkId + "-tried"] = now()
+  sendTo("Ethernet", "Shelly.GetDeviceInfo", [:], "ethernetReply", [second: true])
+}
+
+void ethernetReply(resp, Map data) {
+  // The reply is used only if it is a Shelly's: something else may have been given the address since.
+  def info = resp.hasError() ? null : replyJson(resp, data, true)
+  if (info?.id) useConnection("Ethernet")
 }
 
 void pollReply(resp, Map data) {
@@ -402,20 +445,57 @@ void retryOff(Map data) {
 
 // Whether it was sent.
 private boolean rpc(String method, Map params, String callback, Map data = [:]) {
-  String ip = address()
-  if (!ip) return false
+  String name = connectionInUse()
+  return name ? sendTo(name, method, params, callback, data) : false
+}
+
+private boolean sendTo(String name, String method, Map params, String callback, Map data) {
   Map query = [:]
   params.each { k, v -> query[k] = v as String }
-  Map request = [uri: "http://" + ip, path: "/rpc/" + method, query: query, timeout: 5]
+  Map request = [uri: "http://" + addresses()[name], path: "/rpc/" + method, query: query, timeout: 5]
   Map passed = [:] + data
   passed.method = method
+  passed.params = params
+  passed.callback = callback
+  passed.via = name
   try {
-    asynchttpGet(callback, request, passed)
+    asynchttpGet("anyReply", request, passed)
     return true
   } catch (Exception e) {
     log.error "${device.displayName}: could not send ${method}: ${e.message}"
     return false
   }
+}
+
+// Every answer comes here first. One that never came, as opposed to a Shelly that answered no, is asked for again at the
+// other address, if there is one; the one that answers is used from then on.
+void anyReply(resp, Map data) {
+  if (!noAnswer(resp)) {
+    if (data.second && data.callback != "ethernetReply") useConnection(data.via as String)
+  } else if (!data.second) {
+    // Another reply may have moved on to the other address already.
+    String other = addresses().keySet().find { it != data.via }
+    if (other) {
+      // An off or an on overtaken by a later command is not sent again, but what was waiting behind it still goes.
+      if (data.job && !stillWanted(data.job as Map)) {
+        sendNext((data.rest ?: []) as List)
+        return
+      }
+      if (sendTo(other, data.method as String, (data.params ?: [:]) as Map, data.callback as String, data + [second: true])) return
+    }
+  }
+  switch (data.callback) {
+    case "jobReply": jobReply(resp, data); break
+    case "pollReply": pollReply(resp, data); break
+    case "statusReply": statusReply(resp, data); break
+    case "settingReply": settingReply(resp, data); break
+    case "ethernetReply": ethernetReply(resp, data); break
+  }
+}
+
+// The hub gives 408 for an address it cannot reach, as well as for one that is too slow.
+private boolean noAnswer(resp) {
+  return resp.hasError() && ((resp.getStatus() ?: 0) as Integer) in [0, 408]
 }
 
 // The reply's JSON, or null after logging why there is none.
@@ -498,6 +578,7 @@ void statusReply(resp, Map data) {
     return
   }
   answered()
+  if (data.via) sendEvent(name: "connection", value: "${data.via}, ${addresses()[data.via]}".toString())
   BigDecimal power = 0
   BigDecimal amps = 0
   BigDecimal volts = null
@@ -566,7 +647,7 @@ private void noteErrors(int ch, List errors) {
 private void missed(resp) {
   state.misses = ((state.misses ?: 0) as Integer) + 1
   if (state.misses == 3) {
-    log.warn "${device.displayName}: the Shelly at ${address()} has not answered three times (${resp.getErrorMessage() ?: 'no answer'}); marking it offline"
+    log.warn "${device.displayName}: the Shelly at ${addresses().values().join(" or ")} has not answered three times (${resp.getErrorMessage() ?: 'no answer'}); marking it offline"
     sendEvent(name: "healthStatus", value: "offline")
   }
 }

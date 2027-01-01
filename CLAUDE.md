@@ -39,6 +39,8 @@ device has no On, Off or Set Level, only All Channels Off: each output's own dev
 reading choices of 1, 3, 5, 8 and 10 seconds. With the master off an output refuses On and Set Level, never Off, and its
 `message` says why (Channel 1.1, `setMasterState`, sent by the app's `tellMaster` every minute and before each on; forgotten
 after 3 minutes of silence). Its `tile` is a pixel in size until it finds itself on a dashboard, as it covered the device's own page (2.4.11).
+It takes an Ethernet and a Wi-Fi address (1.5, 2027-01-01, `ipAddress` and `wifiAddress`): Ethernet first, Wi-Fi when that does not
+answer (`anyReply`), and Ethernet tried again each minute (`tryEthernet`). `connection` shows which is in use.
 An output that is off shows level 0 (1.3, 2026-12-31), and comes back on at the level kept in `lastLevel`.
 Configure writes into each output an off after Safety off hours (`auto_off`, 12 by default, to match the app's longest-run
 limit) and `initial_state` off, so the Shelly stops a train without the hub. Each output's current (`light:n.current`) is on the parent device, `current1` to `current5`, `trackCurrents`, and the total as `amperage` (1.1), and from 1.2 on each output's own device as `amperage`: the children are on `ModelTrainControllerChannelDriver.groovy` (2026-12-28, Model Train Controller Channel, 1.0, required in the manifest), a component dimmer with `amperage` and a `tile` the app sets through its `setTile` command, falling back to Generic Component Dimmer if it is missing; Recreate Channels remakes children left on that. The Shelly's authentication must be off.
