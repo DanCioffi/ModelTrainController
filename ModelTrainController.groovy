@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.14, also in appVersion() below. The driver has its own number.
+ * Version 2.4.15, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.14"
+  return "2.4.15"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -123,6 +123,17 @@ def mainPage() {
         input(name: "masterStartTime", type: "time", title: "Start time: turn everything on", required: true)
         input(name: "masterEndTime", type: "time", title: "End time: turn everything off", required: true)
         paragraph "You can still turn the master on or off by hand. Turned on by hand, it stays on until the next end time."
+      }
+      // Every device on the hub is offered (2027-01-01: "Include all devices to select from").
+      input(name: "masterDevices", type: "capability.*", title: "Other devices the master switch turns on and off",
+            description: "Optional. Any device with On and Off: layout lights, the plug on the tracks' power supply",
+            multiple: true, required: false, submitOnChange: true)
+      if (settings.masterDevices) {
+        List left = masterDevicesLeftOut()
+        if (left) paragraph "<b>Not turned on or off from this list:</b> ${left.join('; ')}."
+        paragraph "They turn on just before the tracks start, and off 5 seconds after the tracks are turned off. A change " +
+                  "to this list takes effect the next time the master switch is turned on or off. If one of them powers the " +
+                  "tracks' controller, give each track a Start Delay long enough for the controller to start up."
       }
     }
 
@@ -688,6 +699,8 @@ private void removeAllSensors() {
 // The tracks go first, so every one is off before anything else is touched. Then whatever virtual device is left: the
 // master, and any a failed removal or an earlier version left behind (2026-12-15).
 private void removeEverything() {
+  // First, while it is still known which devices are the tracks'.
+  masterDevicesOffNow()
   removeAllTracks(false)
   removeAllTracks(true)
   removeAllSensors()
@@ -1071,6 +1084,7 @@ def initialize() {
 
 def uninstalled() {
   eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") stopTrack(n, "Model Train Controller was removed") }
+  masterDevicesOffNow()
   getChildDevices().each { device -> deleteChildDevice(device.deviceNetworkId) }
 }
 
@@ -1227,8 +1241,14 @@ def masterHandler(evt) {
     atomicState[sKey(c, "held")] = null
     atomicState[sKey(c, "holding")] = null
   }
-  if (evt.value == "on") eachTrack("start") { n -> masterTurnedOn(n) }
-  else eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
+  // The master's other devices go on before the tracks and off after them, as one may be the tracks' power.
+  if (evt.value == "on") {
+    masterDevicesOn()
+    eachTrack("start") { n -> masterTurnedOn(n) }
+  } else {
+    eachTrack("shut down") { n -> if (trackSwitch(n) || phase(n) != "off") shutDown(n, "master switch is off") }
+    masterDevicesOffSoon()
+  }
   // Even a track that did nothing may have a different time to show: with the master off, no schedule is coming.
   eachTrack("show") { n -> showTrack(n) }
   // Each sensor's virtual devices and tile: open with the master off, the device's own state with it on (2026-12-17).
@@ -1238,6 +1258,104 @@ def masterHandler(evt) {
     } catch (Exception e) {
       log.error "${sensorTitle(c)}: could not show its state: ${e.message}"
     }
+  }
+}
+
+// --- The master's other devices ---------------------------------------------------------------------------------
+// Devices that are no track's, turned on and off with the master (2027-01-01: "I want the master switch to have a list of
+// devices that would be controlled by it being turned on and off"). Turned by hand in between, they are left alone.
+
+private List masterDevices() {
+  Set taken = tracksDeviceIds()
+  return ((settings.masterDevices ?: []) as List).findAll { it != null && masterDeviceProblem(it, taken) == null }
+}
+
+private List masterDevicesLeftOut() {
+  Set taken = tracksDeviceIds()
+  return ((settings.masterDevices ?: []) as List).findAll { it != null && masterDeviceProblem(it, taken) != null }
+                                                 .collect { "${it.displayName} (${masterDeviceProblem(it, taken)})".toString() }
+}
+
+// Why a device on the list is not worked from it, or null when it is. A train's own device must never be: on with the
+// master, it would run outside its track's schedule and run time. The app's own devices would turn the master or a track.
+private String masterDeviceProblem(device, Set taken) {
+  String id = device.id.toString()
+  if (getChildDevices().any { it.id.toString() == id }) return "made by this app"
+  if (taken.contains(id)) return "a track or accessory already controls it"
+  if (!device.hasCommand("on") || !device.hasCommand("off")) return "it has no On and Off"
+  return null
+}
+
+// The tracks' devices, and the device each is an output of: turning a whole ZEN56 on would start all its trains.
+private Set tracksDeviceIds() {
+  Set ids = [] as Set
+  trackList().each { n ->
+    (devices(n) + [whiteDevice(n)]).findAll { it != null }.each { device ->
+      ids << device.id.toString()
+      try {
+        if (device.getParentDeviceId() != null) ids << device.getParentDeviceId().toString()
+      } catch (Exception e) {
+        debug "${device.displayName}: could not ask for its parent: ${e.message}"
+      }
+    }
+  }
+  return ids
+}
+
+// Nothing here may stop the tracks, so every failure ends here.
+private void masterDevicesOn() {
+  atomicState.masterOffWaiting = []
+  try {
+    masterDevices().each { device -> turnMasterDevice(device, "on") }
+  } catch (Exception e) {
+    log.error "Could not turn on the master switch's other devices: ${e.message}"
+  }
+}
+
+// Five seconds later, so a power supply is not cut while the tracks' own offs are still on their way.
+private void masterDevicesOffSoon() {
+  try {
+    atomicState.masterOffAt = now()
+    atomicState.masterOffTries = 0
+    atomicState.masterOffWaiting = masterDevices().collect { it.id.toString() }
+    if (atomicState.masterOffWaiting) runIn(5, "masterDevicesOff")
+  } catch (Exception e) {
+    log.error "Could not set the master switch's other devices to turn off: ${e.message}"
+  }
+}
+
+// Also asked every minute, which is the second timer behind this off and repeats one that got lost, up to five times. One
+// seen off is let go, so a lamp turned on later with the master off stays on.
+def masterDevicesOff() {
+  List waiting = (atomicState.masterOffWaiting ?: []) as List
+  if (!waiting || masterIsOn() || now() - ((atomicState.masterOffAt ?: 0) as Long) < 4000) return
+  int tries = ((atomicState.masterOffTries ?: 0) as Integer) + 1
+  List todo = masterDevices().findAll { waiting.contains(it.id.toString()) &&
+                                        (tries == 1 || it.currentValue("switch") == "on") }
+  atomicState.masterOffTries = tries
+  atomicState.masterOffWaiting = tries < 5 ? todo.collect { it.id.toString() } : []
+  if (tries == 5 && todo) log.warn "Still on after the master switch was turned off, check them: ${deviceNames(todo)}"
+  todo.each { device -> turnMasterDevice(device, "off") }
+}
+
+private void turnMasterDevice(device, String to) {
+  try {
+    log.info "${masterName()}: turning ${to} ${device.displayName}"
+    if (to == "on") device.on()
+    else device.off()
+  } catch (Exception e) {
+    log.error "${masterName()}: could not turn ${to} ${device.displayName}: ${e.message}"
+  }
+}
+
+// The app or its master is going, with no later moment to wait for. With the master already off, only those still due.
+private void masterDevicesOffNow() {
+  try {
+    List waiting = (atomicState.masterOffWaiting ?: []) as List
+    masterDevices().findAll { masterIsOn() || waiting.contains(it.id.toString()) }.each { turnMasterDevice(it, "off") }
+    atomicState.masterOffWaiting = []
+  } catch (Exception e) {
+    log.error "Could not turn off the master switch's other devices: ${e.message}"
   }
 }
 
@@ -1387,6 +1505,7 @@ def everyMinute() {
     checkTrack(n, masterOn)
     showTrack(n)
   }
+  masterDevicesOff()
 }
 
 // Turns the master at the moment a time passes, not for as long as it is between the two, so that turning it by hand
