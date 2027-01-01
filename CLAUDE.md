@@ -99,10 +99,12 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   commands reach `trackOn` and so on, which hand them to `setMaster`; every turn of the master goes through `setMaster`.
   Its tile is the track tile's page (`/master` mappings) with `hms` set, hours always shown, on a green
   background, `masterGreen()` (2.2.73; the dashboard's own colours before).
-  Its **other devices** (2027-01-01, 2.4.15, `masterDevices`, offered from every device on the hub) go on before the tracks
-  and off 5 seconds after them, as one may be the plug on the tracks' power supply; `everyMinute` repeats an off up to five
-  times until the device reports it. Turned by hand in between, they are left alone. A track's device, its parent, the app's
-  own devices and any without On and Off are left out, and the page says which (`masterDeviceProblem`).
+  Its **list of devices** (2027-01-01, `masterList`) offers only those chosen for tracks, accessories and sensors (2.4.16; any
+  device on the hub in 2.4.15, which the owner did not want), each ticked by itself once, when it first appears
+  (`followDeviceLists`). One given to no track goes on directly before the tracks, and off 5 seconds after them, as it may
+  be the plug on their power supply; `everyMinute` repeats an off up to five times until the device reports it. Turned by
+  hand in between, it is left alone. A track's device is worked only through its track, ticked or not. A sensor's relay
+  is never turned on, as that is a trigger, nor is the parent of a track's device (`masterDeviceProblem`).
 - **Perpetual** tracks, for effects: on at once with the master and off with it. No start status,
   delays, run time or schedule, and by the owner's choice no longest-run limit.
 - **Devices** are picked once for the whole app, then given out: each track is offered only those no

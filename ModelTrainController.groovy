@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.15, also in appVersion() below. The driver has its own number.
+ * Version 2.4.16, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,13 +69,14 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.15"
+  return "2.4.16"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
 
 def mainPage() {
   boolean tilesReady = haveAccessToken()
+  followDeviceLists()
   // The hub does not say whether the page is newly opened or shown again after a change. Shown again, a setting has
   // just changed or a button was clicked; opened from the app menu, neither (2026-12-16: "Sensor 1 is open when I
   // enter the app"). Then it opens with everything closed. A long while since it was last shown counts as opening too.
@@ -124,16 +125,16 @@ def mainPage() {
         input(name: "masterEndTime", type: "time", title: "End time: turn everything off", required: true)
         paragraph "You can still turn the master on or off by hand. Turned on by hand, it stays on until the next end time."
       }
-      // Every device on the hub is offered (2027-01-01: "Include all devices to select from").
-      input(name: "masterDevices", type: "capability.*", title: "Other devices the master switch turns on and off",
-            description: "Optional. Any device with On and Off: layout lights, the plug on the tracks' power supply",
-            multiple: true, required: false, submitOnChange: true)
-      if (settings.masterDevices) {
-        List left = masterDevicesLeftOut()
-        if (left) paragraph "<b>Not turned on or off from this list:</b> ${left.join('; ')}."
-        paragraph "They turn on just before the tracks start, and off 5 seconds after the tracks are turned off. A change " +
-                  "to this list takes effect the next time the master switch is turned on or off. If one of them powers the " +
-                  "tracks' controller, give each track a Start Delay long enough for the controller to start up."
+      // Only the devices chosen for the tracks, the accessories and the sensors, in a list like the sensors' own
+      // (2.4.16, 2027-01-01; 2.4.15 offered every device on the hub for a few hours). They are ticked by themselves.
+      Map choices = appDevices().collectEntries { [(it.id.toString()): it.displayName] }
+      if (choices) {
+        input(name: "masterList", type: "enum", title: "Devices the master switch turns on and off",
+              description: "The devices chosen for tracks, accessories and sensors. New ones are ticked for you",
+              options: choices, multiple: true, required: false, submitOnChange: true)
+        masterDevicesNotes()
+      } else {
+        paragraph "Devices you choose for tracks, accessories and sensors will be listed here for the master switch."
       }
     }
 
@@ -980,6 +981,7 @@ def updated() {
 }
 
 def initialize() {
+  followDeviceLists()
   // The hub's Virtual Switch has no attribute for a countdown, so the master moved to the tracks' driver (2026-12-21,
   // 2.2.71: "On the Master switch tile, put a countdown"). An older master is replaced once, on or off as it was; its
   // tile goes from every dashboard and the new one's is added. A rule that used the old master has to be pointed at the
@@ -1266,39 +1268,92 @@ def masterHandler(evt) {
 // devices that would be controlled by it being turned on and off"). Turned by hand in between, they are left alone.
 
 private List masterDevices() {
-  Set taken = tracksDeviceIds()
-  return ((settings.masterDevices ?: []) as List).findAll { it != null && masterDeviceProblem(it, taken) == null }
+  Map taken = tracksDeviceIds()
+  return masterListed().findAll { masterDeviceProblem(it, taken) == null }
 }
 
-private List masterDevicesLeftOut() {
-  Set taken = tracksDeviceIds()
-  return ((settings.masterDevices ?: []) as List).findAll { it != null && masterDeviceProblem(it, taken) != null }
-                                                 .collect { "${it.displayName} (${masterDeviceProblem(it, taken)})".toString() }
+// What is ticked, with what the app has just added: the setting may not show that until the next time the app runs, and a
+// page already open can send back the list as it was before. One no longer in the app's own lists drops out here at once.
+private List masterListed() {
+  List ids = masterTicked() + ((atomicState.masterAdding ?: []) as List)
+  return appDevices().findAll { ids.contains(it.id.toString()) }
+}
+
+private List masterTicked() {
+  return [settings.masterList ?: []].flatten().findAll { it != null }.collect { it.toString() }
+}
+
+// Every device chosen for the tracks, the accessories and the sensors.
+private List appDevices() {
+  return (allDevices() + sensorDevices()).unique { it.id.toString() }
+}
+
+private List sensorDevices() {
+  return listed("allSensors") + listed("allSensorRelays")
+}
+
+// A device chosen for a track, an accessory or a sensor is ticked in the master's list once, when it first appears
+// (2027-01-01: "as I add devices add them to the master switch list automatically", "Add sensors too"). Unticked there, it
+// stays so.
+private void followDeviceLists() {
+  try {
+    List here = appDevices().collect { it.id.toString() }
+    List ticked = masterTicked()
+    List known = (atomicState.masterKnown ?: []) as List
+    List fresh = here.findAll { !known.contains(it) }
+    // Kept until the setting shows them, and asked for again until it does.
+    List adding = (((atomicState.masterAdding ?: []) as List) + fresh).unique().findAll { here.contains(it) && !ticked.contains(it) }
+    List wanted = ticked.findAll { here.contains(it) } + adding
+    atomicState.masterKnown = here
+    atomicState.masterAdding = adding
+    if (wanted != ticked) app.updateSetting("masterList", [value: wanted, type: "enum"])
+    // The list of 2.4.15.
+    if (settings.masterDevices != null) app.removeSetting("masterDevices")
+  } catch (Exception e) {
+    log.error "Could not bring the master switch's list of devices up to date: ${e.message}"
+  }
+}
+
+private void masterDevicesNotes() {
+  Map taken = tracksDeviceIds()
+  Map groups = masterListed().groupBy { masterDeviceProblem(it, taken) ?: "" }
+  if (groups[""]) paragraph "<b>Turned on and off directly:</b> ${deviceNames(groups[''])}."
+  if (groups.track) paragraph "<b>Through their track or accessory</b>, with its schedule, delays and run time, ticked here or not: ${deviceNames(groups.track)}."
+  if (groups.sensor) paragraph "<b>Sensors</b>, which the app listens to only while the master switch is on: ${deviceNames(groups.sensor)}."
+  List left = groups.findAll { !(it.key in ["", "track", "sensor"]) }.collectMany { why, list -> list.collect { it.displayName + " (" + why + ")" } }
+  if (left) paragraph "<b>Not turned on or off:</b> ${left.join('; ')}."
+  if (groups[""]) {
+    paragraph "Those turned on directly go on just before the tracks start, and off 5 seconds after the tracks are turned " +
+              "off. A change to this list takes effect the next time the master switch is turned on or off, so turn a device " +
+              "off yourself if you untick it while it is on. If one of them powers the tracks' controller, give each track " +
+              "a Start Delay long enough for the controller to start up."
+  }
 }
 
 // Why a device on the list is not worked from it, or null when it is. A train's own device must never be: on with the
-// master, it would run outside its track's schedule and run time. The app's own devices would turn the master or a track.
-private String masterDeviceProblem(device, Set taken) {
+// master, it would run outside its track's schedule and run time. Nor a relay used as a sensor: turned on, it is a
+// trigger, and every master on would start its train. The app's own devices would turn the master or a track.
+private String masterDeviceProblem(device, Map taken) {
   String id = device.id.toString()
   if (getChildDevices().any { it.id.toString() == id }) return "made by this app"
-  if (taken.contains(id)) return "a track or accessory already controls it"
+  if (taken[id]) return taken[id]
+  if (sensorDevices().any { it.id.toString() == id }) return "sensor"
   if (!device.hasCommand("on") || !device.hasCommand("off")) return "it has no On and Off"
   return null
 }
 
 // The tracks' devices, and the device each is an output of: turning a whole ZEN56 on would start all its trains.
-private Set tracksDeviceIds() {
-  Set ids = [] as Set
-  trackList().each { n ->
-    (devices(n) + [whiteDevice(n)]).findAll { it != null }.each { device ->
-      ids << device.id.toString()
-      try {
-        if (device.getParentDeviceId() != null) ids << device.getParentDeviceId().toString()
-      } catch (Exception e) {
-        debug "${device.displayName}: could not ask for its parent: ${e.message}"
-      }
+private Map tracksDeviceIds() {
+  Map ids = [:]
+  List all = trackList().collectMany { n -> devices(n) + [whiteDevice(n)] }.findAll { it != null }
+  all.each { device ->
+    try {
+      if (device.getParentDeviceId() != null) ids[device.getParentDeviceId().toString()] = "one of its outputs is a track's"
+    } catch (Exception e) {
+      debug "${device.displayName}: could not ask for its parent: ${e.message}"
     }
   }
+  all.each { device -> ids[device.id.toString()] = "track" }
   return ids
 }
 
