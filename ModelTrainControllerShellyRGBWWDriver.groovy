@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.2. It has its own number, apart from the app's.
+ * Version 1.3. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -22,7 +22,11 @@
  * Motor Control - Track n tiles"), which needed a driver of the app's own, Model Train Controller Channel, in place of
  * the hub's Generic Component Dimmer: that one keeps only switch and level.
  *
- * Not yet run on a Shelly (2026-12-28). Before any train goes on, check each output with a meter. The Shelly's own
+ * An output that is off shows level 0 (1.3, 2026-12-31). It kept its last level until then, as the hub's own dimmers do,
+ * and the owner, with every output off, read 100% on each and saw a level of 0 go back to 100. The level to come back on
+ * at is kept here instead (lastLevel).
+ *
+ * First run on the owner's Shelly 2026-12-31; its outputs are not yet confirmed with a meter. Before any train goes on, check each output with a meter. The Shelly's own
  * password (authentication) must be off: this driver does not sign in.
  */
 import groovy.json.JsonOutput
@@ -457,7 +461,7 @@ void statusReply(resp, Map data) {
     state.warnedProfile = false
   }
   sendEvent(name: "switch", value: anyOn ? "on" : "off")
-  if (anyOn) sendEvent(name: "level", value: top, unit: "%")
+  sendEvent(name: "level", value: top, unit: "%")
   sendEvent(name: "power", value: power.setScale(1, java.math.RoundingMode.HALF_UP), unit: "W")
   // Current and voltage are reported only "if applicable" by Shelly's API, so each is sent only when it came back.
   if (perTrack) {
@@ -471,7 +475,8 @@ private void showChannel(int ch, boolean on, int level, BigDecimal amps) {
   def child = getChildDevice(childDni(ch))
   if (!child) return
   List events = [[name: "switch", value: on ? "on" : "off", descriptionText: "${child.displayName} is ${on ? 'on' : 'off'}"]]
-  if (on) events << [name: "level", value: level, unit: "%", descriptionText: "${child.displayName} is at ${level}%"]
+  int shown = on ? level : 0
+  events << [name: "level", value: shown, unit: "%", descriptionText: "${child.displayName} is at ${shown}%"]
   // A Generic Component Dimmer has no amperage and leaves it out.
   if (amps != null) events << [name: "amperage", value: amps, unit: "A"]
   if (txtEnable && child.currentValue("switch") != (on ? "on" : "off")) log.info "${child.displayName} is ${on ? 'on' : 'off'}"
