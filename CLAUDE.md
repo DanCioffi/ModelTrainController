@@ -34,6 +34,11 @@ child is an ordinary dimmer.
 in its Lights x5 profile (`light`): five Generic Component Dimmer children, "Motor Control - Track n" from the First track
 number setting, worked over the local network by Shelly's Gen2 RPC (`/rpc/Light.Set` and so on; no cloud, and no Matter by
 the owner's choice). A child shows only what `Shelly.GetStatus` reports, read after each command and every few seconds.
+Since 1.4 (2027-01-01) requests for several outputs go one at a time (`sendNext`), as Shelly allows 6 at once, and the Shelly
+device has no On, Off or Set Level, only All Channels Off: each output's own device has them (the owner's choice), as are the
+reading choices of 1, 3, 5, 8 and 10 seconds. With the master off an output refuses On and Set Level, never Off, and its
+`message` says why (Channel 1.1, `setMasterState`, sent by the app's `tellMaster` every minute and before each on; forgotten
+after 3 minutes of silence). Its `tile` is a pixel in size until it finds itself on a dashboard, as it covered the device's own page (2.4.11).
 An output that is off shows level 0 (1.3, 2026-12-31), and comes back on at the level kept in `lastLevel`.
 Configure writes into each output an off after Safety off hours (`auto_off`, 12 by default, to match the app's longest-run
 limit) and `initial_state` off, so the Shelly stops a train without the hub. Each output's current (`light:n.current`) is on the parent device, `current1` to `current5`, `trackCurrents`, and the total as `amperage` (1.1), and from 1.2 on each output's own device as `amperage`: the children are on `ModelTrainControllerChannelDriver.groovy` (2026-12-28, Model Train Controller Channel, 1.0, required in the manifest), a component dimmer with `amperage` and a `tile` the app sets through its `setTile` command, falling back to Generic Component Dimmer if it is missing; Recreate Channels remakes children left on that. The Shelly's authentication must be off.

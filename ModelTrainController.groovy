@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.10, also in appVersion() below. The driver has its own number.
+ * Version 2.4.11, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.10"
+  return "2.4.11"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1571,6 +1571,8 @@ private void repeatOff(int n) {
 // One device failing must not keep the command from the rest of the track.
 private void send(int n, device, String command) {
   save(n, "commandAt" + device.id, now())
+  // Before the on itself, which a device last told the master was off would refuse.
+  if (command == "on") tellMaster(n, device)
   try {
     if (usesChannel(n, device)) {
       // One channel of a shared colour device (2026-12-20): on or off, the device gets the mix of every train on it.
@@ -1974,7 +1976,19 @@ private List tiledDevices(int n) {
   return devices(n).findAll { hasLevel(it) && it.hasAttribute("tile") && it.hasCommand("setTile") }
 }
 
+// A Shelly output's device refuses On and Set Level while the master is off, and says so (2027-01-01, the owner's
+// request). It is told every minute as well, as it takes silence to mean the app is gone.
+private void tellMaster(int n, device) {
+  if (!device.hasCommand("setMasterState")) return
+  try {
+    device.setMasterState(masterIsOn() ? "on" : "off")
+  } catch (Exception e) {
+    log.warn "${trackName(n)}: could not tell ${device.displayName} about the master switch: ${e.message}"
+  }
+}
+
 private void showDeviceTiles(int n) {
+  devices(n).each { device -> tellMaster(n, device) }
   tiledDevices(n).each { device ->
     try {
       String frame = deviceFrame(n, device)
@@ -1985,13 +1999,16 @@ private void showDeviceTiles(int n) {
   }
 }
 
+// A device's own page in Hubitat shows its attributes as well, this one included, and until 2.4.11 the page lay over all
+// of it, hiding Commands, Preferences and every other tab (2027-01-01). So it is a pixel in size until it finds itself
+// in a dashboard's tile, where fillTile spreads it out.
 private String deviceFrame(int n, device) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   String version = (appVersion() + device.displayName + tileColour(n) + offRed()).hashCode().toString()
-  return "<div style='position:absolute;top:0;left:0;right:0;bottom:0'><iframe src='/apps/api/" + app.id + "/device/" +
+  return "<div style='width:1px;height:1px;overflow:hidden'><iframe src='/apps/api/" + app.id + "/device/" +
          device.id + "?access_token=" + token + "&amp;v=" + version +
-         "' style='position:absolute;top:0;left:0;height:100%;width:100%;border:none'></iframe></div>"
+         "' style='display:block;height:100%;width:100%;border:none'></iframe></div>"
 }
 
 private Map requestedDevice() {
@@ -2075,6 +2092,7 @@ private String deviceTileHtml() {
           transition: left .2s; }
   #switch[aria-checked=true] #knob { left: 23px; }
   #level { width: 80%; accent-color: #fff; cursor: pointer; }
+  #level:disabled { opacity: .5; cursor: default; }
   #levelText { font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
   #amps { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
   #ampsLabel { font-size: 10px; margin-top: -6px; }
@@ -2091,6 +2109,7 @@ private String deviceTileHtml() {
   var state = DEVICE_STATE;
   var asked = Date.now();
   var sliding = false;
+  var busy = false;
   var button = document.getElementById("switch");
   var level = document.getElementById("level");
   var levelText = document.getElementById("levelText");
@@ -2104,6 +2123,9 @@ private String deviceTileHtml() {
       var frame = window.frameElement;
       var tile = frame && frame.closest(".tile");
       if (!tile) return;
+      // The page comes a pixel in size, and is only made the size of its tile on a dashboard (see deviceFrame).
+      var holder = frame.parentElement;
+      if (holder !== tile) holder.style.cssText = "position:absolute;top:0;left:0;right:0;bottom:0";
       tile.style.setProperty("position", "relative", "important");
       tile.style.setProperty("padding", "0", "important");
       tile.style.setProperty("background", colour, "important");
@@ -2120,8 +2142,12 @@ private String deviceTileHtml() {
   function draw() {
     fillTile("TRACK_BLUE");
     button.setAttribute("aria-checked", state.on ? "true" : "false");
-    if (!sliding) level.value = state.level;
-    levelText.textContent = (sliding ? level.value : state.level) + "%";
+    // With the master off nothing may be turned on (2027-01-01). One that is on all the same can still be turned off.
+    var locked = !state.master;
+    button.disabled = busy || (locked && !state.on);
+    level.disabled = locked;
+    if (!sliding || locked) level.value = state.level;
+    levelText.textContent = locked ? "Master is off" : (sliding ? level.value : state.level) + "%";
     // A device that gives no current, or none yet, shows none rather than 0 A.
     var known = state.amps !== null && state.amps !== undefined;
     amps.textContent = known ? state.amps + " A" : "";
@@ -2148,10 +2174,12 @@ private String deviceTileHtml() {
   }
 
   button.onclick = function () {
+    busy = true;
     button.disabled = true;
     ask("/turn/" + (state.on ? "off" : "on"), "POST")
-      .catch(function () { levelText.textContent = "No answer from the hub"; })
-      .then(function () { button.disabled = false; settle(); });
+      .then(function () { busy = false; draw(); },
+            function () { busy = false; draw(); levelText.textContent = "No answer from the hub"; })
+      .then(settle);
   };
 
   level.oninput = function () { sliding = true; draw(); };
@@ -2162,7 +2190,7 @@ private String deviceTileHtml() {
   };
 
   setInterval(function () {
-    if (!document.hidden && !sliding && !button.disabled && Date.now() - asked > 5000) ask("/state", "GET").catch(function () {});
+    if (!document.hidden && !sliding && !busy && Date.now() - asked > 5000) ask("/state", "GET").catch(function () {});
   }, 1000);
   draw();
 </script>

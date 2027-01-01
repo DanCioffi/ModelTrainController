@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.3. It has its own number, apart from the app's.
+ * Version 1.4. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -26,17 +26,28 @@
  * and the owner, with every output off, read 100% on each and saw a level of 0 go back to 100. The level to come back on
  * at is kept here instead (lastLevel).
  *
- * First run on the owner's Shelly 2026-12-31; its outputs are not yet confirmed with a meter. Before any train goes on, check each output with a meter. The Shelly's own
- * password (authentication) must be off: this driver does not sign in.
+ * What goes to all five outputs goes one request at a time (1.4, 2027-01-01). Shelly allows 6 connections at once, and
+ * until then Configure sent 12 together and a command to all five sent 5, so the last of them, output 5's, could be
+ * lost; the owner found output 5 wrong and this device's own On, Off and Set Level not working. Those three are gone from
+ * this device since 1.4 as well ("I want Off, On & Set Level for each channel and not on the Shelly device"): each
+ * output's own device has them. All Channels Off stays, to stop every train at once.
+ *
+ * First run on the owner's Shelly 2026-12-31, its output voltages right by meter 2027-01-01. Before any train goes on,
+ * check each output with a meter, from the supply's + to the output. The Shelly's own password (authentication) must be
+ * off: this driver does not sign in.
  */
 import groovy.json.JsonOutput
+import groovy.transform.Field
+import java.util.concurrent.ConcurrentHashMap
+
+// The level last asked of each output, by device id and output. Not in state, which a second execution under way at the
+// same moment could write over. Empty after a restart, when nothing is waiting to be sent.
+@Field static final ConcurrentHashMap asked = new ConcurrentHashMap()
 
 metadata {
   definition(name: "Model Train Controller Shelly RGBWW", namespace: "modelTrainController", author: "Model Train Controller",
              importUrl: "https://raw.githubusercontent.com/DanCioffi/ModelTrainController/main/ModelTrainControllerShellyRGBWWDriver.groovy") {
     capability "Actuator"
-    capability "Switch"
-    capability "SwitchLevel"
     capability "PowerMeter"
     capability "CurrentMeter"
     capability "VoltageMeasurement"
@@ -68,7 +79,7 @@ metadata {
           description: "Kept in the Shelly, so it works without the hub. Keep it at or above the app's longest-run limit, 12 hours unless changed.",
           range: "0..168", defaultValue: 12
     input name: "pollSeconds", type: "enum", title: "Read the Shelly every",
-          options: ["5": "5 seconds", "10": "10 seconds", "15": "15 seconds", "30": "30 seconds", "60": "minute"],
+          options: ["1": "1 second", "3": "3 seconds", "5": "5 seconds", "8": "8 seconds", "10": "10 seconds"],
           defaultValue: "10"
     input name: "hfMode", type: "bool", title: "High-frequency PWM (less motor whine; try it on one track first)",
           defaultValue: false
@@ -133,6 +144,14 @@ void logsOff() {
 // Makes the output devices, writes the safety settings into each output, and starts reading the Shelly.
 void configure() {
   unschedule("poll")
+  // Shown by this device until 1.4, and never brought up to date again.
+  ["switch", "level"].each { String name ->
+    try {
+      device.deleteCurrentState(name)
+    } catch (Exception e) {
+      if (logEnable) log.debug "${device.displayName}: could not clear ${name}: ${e.message}"
+    }
+  }
   createChannels()
   renameChannels(false)
   if (!address()) {
@@ -140,15 +159,18 @@ void configure() {
     return
   }
   state.misses = 0
-  rpc("Shelly.GetDeviceInfo", [:], "deviceInfoReply")
+  List jobs = [[method: "Shelly.GetDeviceInfo", params: [:], kind: "info"]]
   // The safety settings go on their own, so that a setting this Shelly might refuse cannot take the safety off with it.
   channelIds().each { ch ->
-    rpc("Light.SetConfig", [id: ch, config: JsonOutput.toJson(safetyConfig())], "safetyReply", [channel: ch])
-    rpc("Light.SetConfig", [id: ch, config: JsonOutput.toJson([transition_duration: 0])], "settingReply",
-        [channel: ch, what: "instant changes"])
+    jobs << [method: "Light.SetConfig", params: [id: ch, config: JsonOutput.toJson(safetyConfig())], kind: "safety", channel: ch]
   }
-  rpc("ProRGBWWPM.SetConfig", [config: JsonOutput.toJson([hf_mode: settings.hfMode ? true : false])], "settingReply",
-      [what: "high-frequency PWM"])
+  channelIds().each { ch ->
+    jobs << [method: "Light.SetConfig", params: [id: ch, config: JsonOutput.toJson([transition_duration: 0])], kind: "setting",
+             what: "instant changes on " + channelLabel(ch)]
+  }
+  jobs << [method: "ProRGBWWPM.SetConfig", params: [config: JsonOutput.toJson([hf_mode: settings.hfMode ? true : false])],
+           kind: "setting", what: "high-frequency PWM"]
+  sendNext(jobs)
   schedule(pollCron(), "poll")
   runIn(2, "refresh")
 }
@@ -162,8 +184,10 @@ private Map safetyConfig() {
 }
 
 private String pollCron() {
-  int seconds = ((settings.pollSeconds ?: "10") as Integer)
-  return seconds >= 60 ? "0 * * ? * *" : "*/${seconds} * * ? * *"
+  // The owner's choices (2027-01-01). One saved before then, such as 30, is read as 10.
+  String seconds = settings.pollSeconds as String
+  if (!(seconds in ["1", "3", "5", "8", "10"])) seconds = "10"
+  return "*/${seconds} * * ? * *"
 }
 
 // Model Train Controller Channel (2026-12-28), so each output can show its current; the hub's own Generic Component
@@ -229,36 +253,28 @@ void useFiveLightsProfile() {
   runIn(30, "configure")
 }
 
-// --- The parent's own commands ------------------------------------------------------------------------------------
+// --- The Shelly's own commands ------------------------------------------------------------------------------------
 
-// The parent is all five together. The trains each have a child; these are for turning everything at once.
-void on() {
-  channelIds().each { ch -> sendChannel(ch, lastLevel(ch), 1) }
-}
-
-void off() {
-  allChannelsOff()
-}
-
-// Each output on its own, so one that fails does not stop the rest.
+// Each output on its own, so one that fails does not stop the rest, and one after another (sendNext).
 void allChannelsOff() {
-  channelIds().each { ch -> sendChannel(ch, 0, 1) }
-}
-
-void setLevel(level, duration = null) {
-  int wanted = percent(level)
-  channelIds().each { ch ->
-    if (wanted > 0) state["last" + ch] = wanted
-    sendChannel(ch, wanted, 1)
-  }
+  sendLights(channelIds().collect { ch -> lightJob(ch, 0) })
 }
 
 void refresh() {
   rpc("Shelly.GetStatus", [:], "statusReply")
 }
 
+// Passed over while the last reading is still unanswered, or at one a second they would pile up on a slow Shelly.
 void poll() {
-  refresh()
+  Long since = asked[device.deviceNetworkId + "-poll"] as Long
+  if (since != null && now() - since < 10000) return
+  asked[device.deviceNetworkId + "-poll"] = now()
+  rpc("Shelly.GetStatus", [:], "pollReply")
+}
+
+void pollReply(resp, Map data) {
+  asked.remove(device.deviceNetworkId + "-poll")
+  statusReply(resp, data)
 }
 
 // --- What the children ask --------------------------------------------------------------------------------------
@@ -266,13 +282,13 @@ void poll() {
 void componentOn(cd) {
   Integer ch = channelOf(cd)
   if (ch == null) return
-  sendChannel(ch, lastLevel(ch), 1)
+  sendLights([lightJob(ch, lastLevel(ch))])
 }
 
 void componentOff(cd) {
   Integer ch = channelOf(cd)
   if (ch == null) return
-  sendChannel(ch, 0, 1)
+  sendLights([lightJob(ch, 0)])
 }
 
 void componentSetLevel(cd, level, duration = null) {
@@ -280,7 +296,7 @@ void componentSetLevel(cd, level, duration = null) {
   if (ch == null) return
   int wanted = percent(level)
   if (wanted > 0) state["last" + ch] = wanted
-  sendChannel(ch, wanted, 1)
+  sendLights([lightJob(ch, wanted)])
 }
 
 void componentRefresh(cd) {
@@ -314,30 +330,80 @@ private int percent(value) {
   return level < 0 ? 0 : (level > 100 ? 100 : level)
 }
 
-// One output to a level, 0 being off. Read back a second later and again after five, so the child shows what the
-// Shelly has rather than what was asked.
-private void sendChannel(int ch, int level, int attempt) {
+// One output to a level, 0 being off.
+private Map lightJob(int ch, int level, int attempt = 1) {
   Map params = level > 0 ? [id: ch, on: true, brightness: level] : [id: ch, on: false]
-  if (logEnable) log.debug "${device.displayName}: ${channelLabel(ch)} to ${level > 0 ? level + '%' : 'off'}"
-  rpc("Light.Set", params, "commandReply", [channel: ch, level: level, attempt: attempt])
+  return [method: "Light.Set", params: params, kind: "light", channel: ch, level: level, attempt: attempt]
+}
+
+// Read back a second later and again after five, so each child shows what the Shelly has rather than what was asked.
+private void sendLights(List jobs) {
+  jobs.each { job -> asked[askedKey(job.channel as Integer)] = job.level }
+  sendNext(jobs)
   runIn(1, "refresh")
   runIn(5, "refreshAgain")
+}
+
+private String askedKey(int ch) {
+  return device.deviceNetworkId + "-" + ch
+}
+
+// Not sent if the output has since been asked for something else, such as an on that came after this off.
+private boolean stillWanted(Map job) {
+  if (job.kind != "light") return true
+  def latest = asked[askedKey(job.channel as Integer)]
+  return latest == null || (latest as Integer) == (job.level as Integer)
+}
+
+// Sends the first and carries the rest along with it, to go when it is answered or has failed.
+private void sendNext(List jobs) {
+  List left = jobs.findAll { stillWanted(it as Map) }
+  while (left) {
+    Map job = left[0] as Map
+    left = left.drop(1)
+    if (logEnable && job.kind == "light") {
+      log.debug "${device.displayName}: ${channelLabel(job.channel as Integer)} to ${(job.level as Integer) > 0 ? job.level + '%' : 'off'}"
+    }
+    // One that could not even be sent must not hold up the rest.
+    if (rpc(job.method as String, job.params as Map, "jobReply", [job: job, rest: left])) return
+  }
+}
+
+void jobReply(resp, Map data) {
+  Map job = data.job as Map
+  Map about = job + [method: data.method]
+  try {
+    if (job.kind == "light") commandReply(resp, about)
+    else if (job.kind == "safety") safetyReply(resp, about)
+    else if (job.kind == "info") deviceInfoReply(resp, about)
+    else settingReply(resp, about)
+  } catch (Exception e) {
+    log.error "${device.displayName}: could not read the answer to ${data.method}: ${e.message}"
+  }
+  List rest = (data.rest ?: []) as List
+  if (rest) sendNext(rest)
+  // The last of several is read back from when it was sent, not from when the first was.
+  else if (job.kind == "light") runIn(1, "refresh")
 }
 
 void refreshAgain() {
   refresh()
 }
 
-// An off that failed is sent once more. An on that failed is not: by then the owner or the app may want it off.
+// An off that failed is sent up to four times more. An on that failed is not: by then the owner or the app may want it
+// off. An off is dropped once the output has been asked for something else.
 void retryOff(Map data) {
-  sendChannel(data.channel as Integer, 0, 2)
+  Map job = lightJob(data.channel as Integer, 0, data.attempt as Integer)
+  if (!stillWanted(job)) return
+  sendNext([job])
 }
 
 // --- Talking to the Shelly ----------------------------------------------------------------------------------------
 
-private void rpc(String method, Map params, String callback, Map data = [:]) {
+// Whether it was sent.
+private boolean rpc(String method, Map params, String callback, Map data = [:]) {
   String ip = address()
-  if (!ip) return
+  if (!ip) return false
   Map query = [:]
   params.each { k, v -> query[k] = v as String }
   Map request = [uri: "http://" + ip, path: "/rpc/" + method, query: query, timeout: 5]
@@ -345,8 +411,10 @@ private void rpc(String method, Map params, String callback, Map data = [:]) {
   passed.method = method
   try {
     asynchttpGet(callback, request, passed)
+    return true
   } catch (Exception e) {
     log.error "${device.displayName}: could not send ${method}: ${e.message}"
+    return false
   }
 }
 
@@ -375,13 +443,20 @@ private String errorBody(resp) {
 }
 
 void commandReply(resp, Map data) {
-  if (resp.hasError()) {
-    replyJson(resp, data)
-    int ch = data.channel as Integer
-    if ((data.level as Integer) == 0 && (data.attempt as Integer) < 2) {
-      log.warn "${device.displayName}: sending ${channelLabel(ch)} off again"
-      runIn(2, "retryOff", [overwrite: false, data: [channel: ch]])
-    }
+  int ch = data.channel as Integer
+  int level = data.level as Integer
+  int attempt = data.attempt as Integer
+  if (!resp.hasError()) {
+    if (txtEnable) log.info "${device.displayName}: the Shelly took ${channelLabel(ch)} ${level > 0 ? 'at ' + level + '%' : 'off'}"
+    return
+  }
+  replyJson(resp, data)
+  if (level > 0) return
+  if (attempt < 5) {
+    log.warn "${device.displayName}: sending ${channelLabel(ch)} off again"
+    runIn(2, "retryOff", [overwrite: false, data: [channel: ch, attempt: attempt + 1]])
+  } else {
+    log.error "${device.displayName}: ${channelLabel(ch)} could not be turned off after ${attempt} tries; turn off the track supply"
   }
 }
 
@@ -423,8 +498,6 @@ void statusReply(resp, Map data) {
     return
   }
   answered()
-  boolean anyOn = false
-  int top = 0
   BigDecimal power = 0
   BigDecimal amps = 0
   BigDecimal volts = null
@@ -438,10 +511,6 @@ void statusReply(resp, Map data) {
     }
     int level = wholeNumber(light.brightness)
     boolean on = light.output == true && level > 0
-    if (on) {
-      anyOn = true
-      if (level > top) top = level
-    }
     if (light.apower != null) power += (light.apower as BigDecimal)
     BigDecimal a = null
     if (light.current != null) {
@@ -460,8 +529,6 @@ void statusReply(resp, Map data) {
   } else if (!anyMissing) {
     state.warnedProfile = false
   }
-  sendEvent(name: "switch", value: anyOn ? "on" : "off")
-  sendEvent(name: "level", value: top, unit: "%")
   sendEvent(name: "power", value: power.setScale(1, java.math.RoundingMode.HALF_UP), unit: "W")
   // Current and voltage are reported only "if applicable" by Shelly's API, so each is sent only when it came back.
   if (perTrack) {
