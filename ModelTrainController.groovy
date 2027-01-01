@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.12, also in appVersion() below. The driver has its own number.
+ * Version 2.4.13, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.12"
+  return "2.4.13"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -345,6 +345,19 @@ private void dashboardSection(boolean tilesReady) {
       if (chosenDashboards() || settings.layoutMap) {
         input(name: "putTilesBack", type: "button", title: "Add Tiles to the Dashboard")
       }
+      // The owner's request (2027-01-01): a button, the kinds of tile to tick, and a second button that does it.
+      if (chosenDashboards()) {
+        if (atomicState.confirmDeleteTiles) {
+          paragraph "<b>Delete which tiles?</b> They are taken off the dashboards ticked above. The tracks, accessories and " +
+                    "sensors themselves, and the master switch's tile, stay. Add Tiles to the Dashboard puts them back."
+          input(name: "deleteTileTypes", type: "enum", title: "Tiles to delete", options: tileTypes(), multiple: true,
+                required: false, submitOnChange: true)
+          if (chosenTileTypes()) input(name: "confirmDeleteTiles", type: "button", title: "Yes, delete these tiles")
+          input(name: "keepTiles", type: "button", title: "Cancel")
+        } else {
+          input(name: "deleteTiles", type: "button", title: "Delete Tiles")
+        }
+      }
       paragraph "Dashboards are updated when you click Save or Done. Other tiles already on them are not changed or removed. " +
                 "These are the original Hubitat Dashboards, not Easy Dashboards."
     }
@@ -500,6 +513,19 @@ def appButtonHandler(String button) {
   atomicState.confirmRemoveAllAccessories = button == "removeAllAccessories"
   atomicState.confirmEverything = button == "removeEverything"
   if (button != "sremoveAll") atomicState.confirmSensorRemoveAll = false
+  atomicState.confirmDeleteTiles = button == "deleteTiles"
+  if (button == "confirmDeleteTiles") {
+    atomicState.tileTypesToDelete = chosenTileTypes()
+    app.removeSetting("deleteTileTypes")
+    atomicState.dashboardResults = ["Deleting the tiles. Open this page again in a minute to see how it went."]
+    runIn(1, "deleteTiles")
+    return
+  }
+  if (button in ["deleteTiles", "keepTiles"]) {
+    // Nothing is ticked beforehand, whatever was left ticked the last time.
+    app.removeSetting("deleteTileTypes")
+    return
+  }
   if (button.startsWith("group_")) {
     String group = button.substring(6)
     List open = atomicState.openGroups == null ? ["tracks"] : (atomicState.openGroups as List).collect { it }
@@ -3681,6 +3707,61 @@ def removeTiles() {
   }
 }
 
+private Map tileTypes() {
+  return ["tracks": "Tracks", "accessories": "Accessories", "sensors": "Sensors"]
+}
+
+private List chosenTileTypes() {
+  return [settings.deleteTileTypes ?: []].flatten().collect { it.toString() }.findAll { tileTypes().containsKey(it) }
+}
+
+// Delete Tiles (2027-01-01). Only from the dashboards ticked here. The names stay on each dashboard's list of what was
+// put on it, so the next Save does not put them back; Add Tiles to the Dashboard does.
+def deleteTiles() {
+  if (now() - ((atomicState.dashboardsBusy ?: 0) as Long) < 120000) {
+    runIn(30, "deleteTiles")
+    return
+  }
+  List types = (atomicState.tileTypesToDelete ?: []) as List
+  if (!types) return
+  atomicState.dashboardsBusy = now()
+  List results = []
+  try {
+    List going = wantedTiles().findAll { it.group in types }
+    List names = going.collect { tileName(it) }
+    // Every tile of the app's own devices, whatever template it has been given since. Of a real device, only the tile the
+    // app would add: any other is the owner's.
+    List ours = going.collect { it.device }.unique().findAll { virtualDeviceNames().keySet().contains(it) }
+    Map added = (atomicState.dashboardTiles ?: [:]) as Map
+    (chosenDashboards() - newDashboard()).each { id ->
+      try {
+        Map dashboard = readDashboard(id)
+        Map layout = readLayout(id, dashboard.token as String)
+        List kept = (layout.tiles as List).findAll { tile ->
+          !ours.contains(tile.device?.toString()) &&
+            !names.contains(tileName([device: tile.device?.toString(), template: tile.template, templateExtra: tile.templateExtra]))
+        }
+        int gone = layout.tiles.size() - kept.size()
+        if (gone > 0) {
+          backUpLayout(id, layout)
+          saveLayout(id, dashboard.token as String, withWrappedNames(layout + [tiles: kept], virtualDeviceNames()))
+        }
+        added[id] = (((added[id] ?: []) as List) + names).unique()
+        log.info "Dashboard ${dashboard.name}: deleted ${gone} tiles (${types.collect { tileTypes()[it] }.join(', ')})"
+        results << "${dashboard.name}: deleted ${gone} tiles.".toString()
+      } catch (Exception e) {
+        log.error "Could not delete tiles from dashboard ${id}: ${e.message}"
+        results << "Could not delete tiles from dashboard ${id}: ${e.message}".toString()
+      }
+    }
+    atomicState.dashboardTiles = added
+    atomicState.tileTypesToDelete = []
+  } finally {
+    atomicState.dashboardResults = results
+    atomicState.dashboardsBusy = 0
+  }
+}
+
 // Only tiles for the given devices go; every other tile, and the rest of the layout, is written back as it was read.
 private void removeFromDashboard(String id, List ids, List results) {
   Map dashboard = readDashboard(id)
@@ -3721,12 +3802,14 @@ private List wantedTiles() {
   // The master's countdown page (2026-12-21), or the hub's Switch tile for a master the driver could not be used for.
   if (masterSwitch()) {
     boolean ours = masterSwitch().hasAttribute("tile")
-    wanted << [device: masterSwitch().id.toString(), template: ours ? "attribute" : "switches", templateExtra: ours ? "tile" : null]
+    wanted << [device: masterSwitch().id.toString(), template: ours ? "attribute" : "switches", templateExtra: ours ? "tile" : null,
+               group: "master"]
   }
   trackList().findAll { trackSwitch(it) }.each { n ->
     String id = trackSwitch(n).id.toString()
-    wanted << [device: id, template: "attribute", templateExtra: "tile"]
-    if (hasLevels(n)) wanted << [device: id, template: "dimmer"]
+    String group = isAccessory(n) ? "accessories" : "tracks"
+    wanted << [device: id, template: "attribute", templateExtra: "tile", group: group]
+    if (hasLevels(n)) wanted << [device: id, template: "dimmer", group: group]
     // The real device's own slider as well, for a Motor Controller track (2026-12-20, 2.2.69: "add tiles for the Motor
     // Control devices too", the ZEN56 driver's channel devices). Moving it works the device directly: off or 0 stops the
     // track, on starts its run, and a new level lasts until the app next sets one.
@@ -3735,14 +3818,14 @@ private List wantedTiles() {
       List paged = tiledDevices(n).collect { it.id.toString() }
       devices(n).findAll { hasLevel(it) }.each { device ->
         String did = device.id.toString()
-        wanted << (paged.contains(did) ? [device: did, template: "attribute", templateExtra: "tile", tall: true]
-                                       : [device: did, template: "dimmer"])
+        wanted << (paged.contains(did) ? [device: did, template: "attribute", templateExtra: "tile", tall: true, group: group]
+                                       : [device: did, template: "dimmer", group: group])
       }
     }
   }
   // Only a sensor's first virtual device goes on a dashboard (2026-12-15), as its light: an Attribute tile of "tile".
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
-    wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile"]
+    wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile", group: "sensors"]
   }
   // One colour device on several channels' tracks is still one tile.
   return wanted.unique { tileName(it) }
@@ -3797,7 +3880,9 @@ private List addToDashboard(String id, List addedBefore, List results, List want
   return (addedBefore + wanted.collect { tileName(it) }).unique()
 }
 
-// A copy of the layout with the tiles in rows below everything already there.
+// A copy of the layout with the tiles in rows above everything already there, which moves down to make room (2027-01-01,
+// the owner's request; below it until then): the master and the tracks, the accessories from a new row, then the sensors
+// from another. The layout map goes below.
 private Map withTiles(Map layout, List fresh) {
   List tiles = (layout.tiles as List).collect { it }
   int columns = wholeNumber(layout.cols, 4)
@@ -3821,35 +3906,46 @@ private Map withTiles(Map layout, List fresh) {
     int down = wholeNumber(layout.rowHeight, 0)
     int allColumns = across > 0 ? Math.max(1, 1200.intdiv(across + gap)) : columns
     int allRows = down > 0 ? Math.max(1, 900.intdiv(down + gap)) : Math.max(1, wholeNumber(layout.rows, 1))
-    return layout + [tiles: [fresh[0].findAll { k, v -> k != "map" } + [id: 0, row: 1, col: 1, rowSpan: allRows, colSpan: allColumns]],
+    return layout + [tiles: [bareTile(fresh[0]) + [id: 0, row: 1, col: 1, rowSpan: allRows, colSpan: allColumns]],
                      cols: Math.max(columns, allColumns), rows: Math.max(wholeNumber(layout.rows, 1), allRows)]
   }
 
   int nextId = 0
-  int firstRow = 1
-  tiles.each { tile ->
-    nextId = Math.max(nextId, wholeNumber(tile.id, 0) + 1)
-    firstRow = Math.max(firstRow, wholeNumber(tile.row, 1) + wholeNumber(tile.rowSpan, 1))
+  tiles.each { tile -> nextId = Math.max(nextId, wholeNumber(tile.id, 0) + 1) }
+  List placed = []
+  int row = 1
+  ["tracks", "accessories", "sensors"].each { group ->
+    List those = fresh.findAll { !it.map && (it.group == group || (group == "tracks" && it.group == "master")) }
+    // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest of its group.
+    [those.findAll { !it.tall }, those.findAll { it.tall }].each { part ->
+      if (!part) return
+      int tall = part[0].tall ? high * 2 : high
+      part.eachWithIndex { tile, i ->
+        placed << bareTile(tile) + [id: nextId, row: row + i.intdiv(perRow) * tall, col: 1 + (i % perRow) * wide,
+                                    rowSpan: tall, colSpan: wide]
+        nextId++
+      }
+      row += ((part.size() - 1).intdiv(perRow) + 1) * tall
+    }
   }
-  // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest.
-  int row = firstRow
+  // All by the same amount, so the owner's own arrangement of them is kept.
+  int down = row - 1
+  if (down > 0) tiles = tiles.collect { tile -> (tile as Map) + [row: wholeNumber(tile.row, 1) + down] }
+  tiles.each { tile -> row = Math.max(row, wholeNumber(tile.row, 1) + wholeNumber(tile.rowSpan, 1)) }
   // The layout map is four tiles each way, or as wide as the dashboard if that is less (2026-12-29).
-  [fresh.findAll { !it.tall && !it.map }, fresh.findAll { it.tall }, fresh.findAll { it.map }].each { group ->
-    if (!group) return
-    int tall = group[0].map ? high * 4 : (group[0].tall ? high * 2 : high)
-    if (group[0].map) {
-      wide = Math.min(columns, wide * 4)
-      perRow = 1
-    }
-    group.eachWithIndex { tile, i ->
-      tiles << (tile.findAll { k, v -> !(k in ["tall", "map"]) } + [id: nextId, row: row + i.intdiv(perRow) * tall,
-                                                         col: 1 + (i % perRow) * wide, rowSpan: tall, colSpan: wide])
-      nextId++
-    }
-    row += ((group.size() - 1).intdiv(perRow) + 1) * tall
+  fresh.findAll { it.map }.each { tile ->
+    placed << bareTile(tile) + [id: nextId, row: row, col: 1, rowSpan: high * 4, colSpan: Math.min(columns, wide * 4)]
+    nextId++
+    row += high * 4
   }
+  tiles = tiles + placed
   int lastRow = row - 1
   return layout + [tiles: tiles, cols: columns, rows: Math.max(wholeNumber(layout.rows, 1), lastRow)]
+}
+
+// Without what only this app means by it.
+private Map bareTile(Map tile) {
+  return tile.findAll { k, v -> !(k in ["tall", "map", "group"]) }
 }
 
 // The master and track virtual devices as id: name.
