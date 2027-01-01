@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.13, also in appVersion() below. The driver has its own number.
+ * Version 2.4.14, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.13"
+  return "2.4.14"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -3914,16 +3914,32 @@ private Map withTiles(Map layout, List fresh) {
   tiles.each { tile -> nextId = Math.max(nextId, wholeNumber(tile.id, 0) + 1) }
   List placed = []
   int row = 1
+  // The master's tile stays at the top (2027-01-01, the owner's request): one already there comes up first, as it is,
+  // ahead of the tracks in their row, or in a row of its own if it is another size.
+  String masterDevice = masterSwitch()?.id?.toString()
+  List masters = fresh.any { !it.map } ? tiles.findAll { masterDevice != null && it.device?.toString() == masterDevice } : []
+  Map master = masters.find { it.template == "attribute" } ?: (masters ? masters[0] : null)
+  if (master) {
+    tiles = tiles.findAll { !it.is(master) }
+    int masterHigh = Math.max(1, wholeNumber(master.rowSpan, 1))
+    if (masterHigh != high || Math.max(1, wholeNumber(master.colSpan, 1)) != wide || !fresh.any { it.group == "tracks" && !it.tall }) {
+      placed << (master + [row: 1, col: 1])
+      row += masterHigh
+      master = null
+    }
+  }
   ["tracks", "accessories", "sensors"].each { group ->
     List those = fresh.findAll { !it.map && (it.group == group || (group == "tracks" && it.group == "master")) }
+    if (group == "tracks" && master) those = [master] + those
     // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest of its group.
     [those.findAll { !it.tall }, those.findAll { it.tall }].each { part ->
       if (!part) return
       int tall = part[0].tall ? high * 2 : high
       part.eachWithIndex { tile, i ->
-        placed << bareTile(tile) + [id: nextId, row: row + i.intdiv(perRow) * tall, col: 1 + (i % perRow) * wide,
+        boolean kept = master != null && tile.is(master)
+        placed << bareTile(tile) + [id: kept ? tile.id : nextId, row: row + i.intdiv(perRow) * tall, col: 1 + (i % perRow) * wide,
                                     rowSpan: tall, colSpan: wide]
-        nextId++
+        if (!kept) nextId++
       }
       row += ((part.size() - 1).intdiv(perRow) + 1) * tall
     }

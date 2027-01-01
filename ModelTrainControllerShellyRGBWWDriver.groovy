@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.5. It has its own number, apart from the app's.
+ * Version 1.6. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -71,6 +71,7 @@ metadata {
     command "allChannelsOff"
     command "recreateChannels"
     command "useFiveLightsProfile"
+    command "reboot"
   }
 
   preferences {
@@ -287,6 +288,17 @@ void allChannelsOff() {
   sendLights(channelIds().collect { ch -> lightJob(ch, 0) })
 }
 
+// Restarts the Shelly (1.6, 2027-01-01, the owner's request). Every output is turned off first, as they all come back off.
+void reboot() {
+  log.warn "${device.displayName}: turning every output off and restarting the Shelly; it is back in about half a minute"
+  sendLights(channelIds().collect { ch -> lightJob(ch, 0) } + [[method: "Shelly.Reboot", params: [:], kind: "reboot"]])
+  runIn(30, "afterReboot")
+}
+
+void afterReboot() {
+  refresh()
+}
+
 void refresh() {
   rpc("Shelly.GetStatus", [:], "statusReply")
 }
@@ -381,7 +393,7 @@ private Map lightJob(int ch, int level, int attempt = 1) {
 
 // Read back a second later and again after five, so each child shows what the Shelly has rather than what was asked.
 private void sendLights(List jobs) {
-  jobs.each { job -> asked[askedKey(job.channel as Integer)] = job.level }
+  jobs.findAll { it.kind == "light" }.each { job -> asked[askedKey(job.channel as Integer)] = job.level }
   sendNext(jobs)
   runIn(1, "refresh")
   runIn(5, "refreshAgain")
@@ -419,6 +431,7 @@ void jobReply(resp, Map data) {
     if (job.kind == "light") commandReply(resp, about)
     else if (job.kind == "safety") safetyReply(resp, about)
     else if (job.kind == "info") deviceInfoReply(resp, about)
+    else if (job.kind == "reboot") rebootReply(resp, about)
     else settingReply(resp, about)
   } catch (Exception e) {
     log.error "${device.displayName}: could not read the answer to ${data.method}: ${e.message}"
@@ -547,6 +560,15 @@ void safetyReply(resp, Map data) {
     log.warn "${device.displayName}: the safety off and start-up off are NOT set on ${channelLabel(ch)}; press Configure"
   } else if (logEnable) {
     log.debug "${device.displayName}: safety settings written to ${channelLabel(ch)}"
+  }
+}
+
+void rebootReply(resp, Map data) {
+  if (resp.hasError()) {
+    replyJson(resp, data)
+    log.warn "${device.displayName}: the Shelly was not restarted"
+  } else {
+    log.info "${device.displayName}: the Shelly is restarting"
   }
 }
 

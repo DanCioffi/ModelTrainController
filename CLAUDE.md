@@ -43,6 +43,7 @@ reading choices of 1, 3, 5, 8 and 10 seconds. With the master off an output refu
 after 3 minutes of silence). Its `tile` is a pixel in size until it finds itself on a dashboard, as it covered the device's own page (2.4.11).
 The same command with on or off, Set Master Switch State on the output's page, works the real master (Channel 1.2, 2.4.12,
 2027-01-01): its `masterSwitch` becomes "turn on" or "turn off", which the app's `masterAsked` acts on and answers.
+Reboot (1.6) turns every output off, then restarts the Shelly.
 It takes an Ethernet and a Wi-Fi address (1.5, 2027-01-01, `ipAddress` and `wifiAddress`): Ethernet first, Wi-Fi when that does not
 answer (`anyReply`), and Ethernet tried again each minute (`tryEthernet`). `connection` shows which is in use.
 An output that is off shows level 0 (1.3, 2026-12-31), and comes back on at the level kept in `lastLevel`.
@@ -240,7 +241,8 @@ taken off every dashboard (2026-12-15); never write a device list or layout that
 successfully, save a copy in File Manager before the first change, and let no failure reach the trains.
 
   New tiles go at the top (2027-01-01, 2.4.13; below everything until then): the master and tracks, accessories from a new
-  row, sensors from another, and what was there moves down together (`withTiles`). **Delete Tiles** (the same day, `deleteTiles`)
+  row, sensors from another, and what was there moves down together (`withTiles`),
+  except the master's tile, which comes back up to the top (2.4.14). **Delete Tiles** (the same day, `deleteTiles`)
   takes the app's tiles of the ticked kinds, Tracks, Accessories and Sensors, off the chosen dashboards after a second click; the
   devices and the master's tile stay, and only Add Tiles to the Dashboard puts them back.
 
