@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Channel - one output of the Shelly RGBWW driver's Shelly, as a dimmer that shows its current.
  *
- * Version 1.1. It has its own number, apart from the app's.
+ * Version 1.2. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("I want the current on the Motor Control - Track n tiles"). The hub's own
  * Generic Component Dimmer, which the Shelly driver's outputs had until then, keeps only switch and level, so the
@@ -16,6 +16,10 @@
  * request: "display a message that Off, On and Set Level can't be changed and why and I want them disabled if
  * possible"). Hubitat cannot grey out a command's button, so refusing it is as near as this gets. Off, and a level of 0,
  * always go through: an output that is on when it should not be must never be one that cannot be turned off.
+ *
+ * Set Master Switch State turns the app's master switch on or off from here (1.2, 2027-01-01). In 1.1 it was Set Master
+ * State, only the app's way of telling this device what the master was, and the owner pressed it and nothing happened.
+ * The output's parent is the Shelly, not the app, so the request is an event the app listens for.
  */
 metadata {
   definition(name: "Model Train Controller Channel", namespace: "modelTrainController", author: "Model Train Controller",
@@ -28,11 +32,12 @@ metadata {
 
     attribute "tile", "string"
     attribute "message", "string"
+    attribute "masterSwitch", "string"
 
     // Called by the app with the page it serves for this device's dashboard tile.
     command "setTile", [[name: "html", type: "STRING"]]
-    // Called by the app, each minute and as the master changes: on or off.
-    command "setMasterState", [[name: "master", type: "ENUM", constraints: ["on", "off"]]]
+    // on or off from the owner. The app uses it as well, each minute and as the master changes, with "is on" or "is off".
+    command "setMasterSwitchState", [[name: "Master switch", type: "ENUM", constraints: ["on", "off"]]]
   }
 }
 
@@ -66,21 +71,44 @@ void refresh() {
   parent?.componentRefresh(device)
 }
 
-// The app says the master is off again every minute. Not heard for three, the app has been removed or this output is no
-// longer a track's, and it must not stay refused for ever.
-void setMasterState(String master) {
-  if (master == "off") {
+void setMasterSwitchState(String master) {
+  if (master == "on" || master == "off") {
+    askForMaster(master)
+  } else if (master == "is off") {
+    heard("off")
     state.masterOffAt = now()
-    runIn(180, "masterUnknown")
     sendEvent(name: "message", value: "Master switch is off: On and Set Level are disabled, so no train can start. Turn the master switch on to use them.")
-  } else {
-    masterUnknown()
+  } else if (master == "is on") {
+    heard("on")
+    state.remove("masterOffAt")
+    sendEvent(name: "message", value: "Ready")
   }
 }
 
+// The app says what the master is every minute. Not heard for three, the app has been removed or this output is no
+// longer a track's, and it must not stay refused for ever.
+private void heard(String master) {
+  state.heardAt = now()
+  runIn(180, "masterUnknown")
+  sendEvent(name: "masterSwitch", value: master)
+}
+
+// The app acts on "turn on" and "turn off", and answers with what the master then is.
+private void askForMaster(String to) {
+  if (state.heardAt == null || now() - (state.heardAt as Long) > 180000) {
+    String why = "The master switch was not turned ${to}: no track in Model Train Controller uses this channel, or the app needs Save clicked."
+    log.warn "${device.displayName}: ${why}"
+    sendEvent(name: "message", value: why)
+    return
+  }
+  log.info "${device.displayName}: asking for the master switch to be turned ${to}"
+  sendEvent(name: "masterSwitch", value: "turn " + to, isStateChange: true)
+}
+
 void masterUnknown() {
-  unschedule("masterUnknown")
   state.remove("masterOffAt")
+  state.remove("heardAt")
+  sendEvent(name: "masterSwitch", value: "unknown")
   sendEvent(name: "message", value: "Ready")
 }
 

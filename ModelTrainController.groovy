@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.11, also in appVersion() below. The driver has its own number.
+ * Version 2.4.12, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -69,7 +69,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.11"
+  return "2.4.12"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -1112,6 +1112,7 @@ private void setUpTrack(int n) {
   // What is on the page has now been saved, and takes over from anything set on a dashboard before it.
   devices(n).each { device -> save(n, "liveLevel" + device.id, null) }
   devices(n).each { device -> subscribe(device, "switch", "deviceHandler") }
+  devices(n).findAll { it.hasCommand("setMasterSwitchState") }.each { device -> subscribe(device, "masterSwitch", "masterAsked") }
   if (whiteDevice(n)) subscribe(whiteDevice(n), "switch", "deviceHandler")
   showTrack(n)
 }
@@ -1979,12 +1980,23 @@ private List tiledDevices(int n) {
 // A Shelly output's device refuses On and Set Level while the master is off, and says so (2027-01-01, the owner's
 // request). It is told every minute as well, as it takes silence to mean the app is gone.
 private void tellMaster(int n, device) {
-  if (!device.hasCommand("setMasterState")) return
+  if (!device.hasCommand("setMasterSwitchState")) return
   try {
-    device.setMasterState(masterIsOn() ? "on" : "off")
+    device.setMasterSwitchState(masterIsOn() ? "is on" : "is off")
   } catch (Exception e) {
     log.warn "${trackName(n)}: could not tell ${device.displayName} about the master switch: ${e.message}"
   }
+}
+
+// Set Master Switch State pressed on a Shelly output's own page (2027-01-01). The app's own "on" and "off" come here too,
+// and are not requests.
+def masterAsked(evt) {
+  String to = (evt.value ?: "").toString()
+  if (!(to in ["turn on", "turn off"])) return
+  setMaster(to - "turn ", "turned ${to - 'turn '} from ${evt.displayName}")
+  // Answered even if the master was that already, or the device would go on showing the request.
+  String id = evt.deviceId.toString()
+  trackList().each { n -> devices(n).findAll { it.id.toString() == id }.each { device -> tellMaster(n, device) } }
 }
 
 private void showDeviceTiles(int n) {

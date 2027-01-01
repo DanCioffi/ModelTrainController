@@ -37,8 +37,10 @@ the owner's choice). A child shows only what `Shelly.GetStatus` reports, read af
 Since 1.4 (2027-01-01) requests for several outputs go one at a time (`sendNext`), as Shelly allows 6 at once, and the Shelly
 device has no On, Off or Set Level, only All Channels Off: each output's own device has them (the owner's choice), as are the
 reading choices of 1, 3, 5, 8 and 10 seconds. With the master off an output refuses On and Set Level, never Off, and its
-`message` says why (Channel 1.1, `setMasterState`, sent by the app's `tellMaster` every minute and before each on; forgotten
+`message` says why (Channel 1.1, `setMasterSwitchState` with "is on" or "is off", sent by the app's `tellMaster` every minute and before each on; forgotten
 after 3 minutes of silence). Its `tile` is a pixel in size until it finds itself on a dashboard, as it covered the device's own page (2.4.11).
+The same command with on or off, Set Master Switch State on the output's page, works the real master (Channel 1.2, 2.4.12,
+2027-01-01): its `masterSwitch` becomes "turn on" or "turn off", which the app's `masterAsked` acts on and answers.
 It takes an Ethernet and a Wi-Fi address (1.5, 2027-01-01, `ipAddress` and `wifiAddress`): Ethernet first, Wi-Fi when that does not
 answer (`anyReply`), and Ethernet tried again each minute (`tryEthernet`). `connection` shows which is in use.
 An output that is off shows level 0 (1.3, 2026-12-31), and comes back on at the level kept in `lastLevel`.
