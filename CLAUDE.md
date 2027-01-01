@@ -7,6 +7,8 @@ A Hubitat app, written in Groovy, that turns model trains on and off on a schedu
 Written 2026-12-14 and running on the owner's hub the same day, with the tracks' virtual devices
 created and working. Not yet confirmed there: schedules, the countdown tile, detection of devices
 turned on or off by hand, levels, and the off when the master is turned off. Update this as they are.
+The Shelly RGBWW and its channels work there (the owner, 2027-01-01, with a bulb on the outputs; no train run on them yet),
+and so does turning the master on from a channel's page.
 
 The app's version, 2.1.5 to begin with, is in `appVersion()` and the app's header: keep the two the same. Each
 driver has its own in its header: the track driver began at 1.4, the contact sensor driver at 1.0, the ZEN56 driver at
