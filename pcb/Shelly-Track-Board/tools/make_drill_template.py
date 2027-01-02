@@ -42,7 +42,7 @@ def t(x, y, s, size=3.2, anchor="start", weight="normal"):
     x, y, size, anchor, weight, s)
 
 svg = []
-svg.append(t(PW / 2, 14, "SHELLY PRO RGBWW TRACK BOARD 1.0 - DRILLING TEMPLATE", 5.5, "middle", "bold"))
+svg.append(t(PW / 2, 14, "SHELLY PRO RGBWW TRACK BOARD 1.1 - DRILLING TEMPLATE", 5.5, "middle", "bold"))
 svg.append(t(PW / 2, 21, "Print at 100% (Actual size), not Fit to page. The bar below must measure 100 mm.", 3.4, "middle"))
 svg.append(t(PW / 2, 27, "Tape it down, centre-punch each cross, drill %.1f mm for M3 screws. Seen from above, parts side up." % DRILL, 3.4, "middle"))
 # 100 mm check bar
@@ -72,7 +72,7 @@ for ref, x, y in holes:
   svg.append('<line x1="%.2f" y1="%.2f" x2="%.2f" y2="%.2f" stroke="black" stroke-width="0.15"/>' % (cx, cy - 4, cx, cy + 4))
   right = x < W / 2
   svg.append(t(cx + (5 if right else -5), cy + 1.1, ref, 3, "start" if right else "end", "bold"))
-  svg.append(t(cx + (5 if right else -5), cy + 5.6, "%g, %g" % (x, y), 2.6, "start" if right else "end"))
+  svg.append(t(cx + (5 if right else -5), cy + (5.6 if y < H / 2 else -3.4), "%g, %g" % (x, y), 2.6, "start" if right else "end"))
   rows.append("%s %g mm from left, %g mm from top" % (ref, x, y))
 ty = OY + H + 20
 svg.append(t(OX, ty, "Hole centres, measured from the board's top-left corner:", 3.2, "start", "bold"))
