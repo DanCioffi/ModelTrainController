@@ -247,7 +247,7 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   present whatever template it has been given (`tileKind`: the app's page or a control), so Add Tiles to the Dashboard (first called Put back tiles) adds no second one.
 
 The dashboard code uses the hub's own undocumented pages through 127.0.0.1:8080, as there is no supported
-way. Keep it to these rules: only ever add, except by Delete Tiles and that the tiles of the app's own deleted virtual devices are
+way. Keep it to these rules: only ever add, except by Delete Tiles, by Arrange Tiles and that the tiles of the app's own deleted virtual devices are
 taken off every dashboard (2026-12-15); never write a device list or layout that was not first read
 successfully, save a copy in File Manager before the first change, and let no failure reach the trains.
 
@@ -256,6 +256,11 @@ successfully, save a copy in File Manager before the first change, and let no fa
   except the master's tile, which comes back up to the top (2.4.14). **Delete Tiles** (the same day, `deleteTiles`)
   takes the app's tiles of the ticked kinds, Tracks, Accessories and Sensors, off the chosen dashboards after a second click; the
   devices and the master's tile stay, and only Add Tiles to the Dashboard puts them back.
+
+  **Arrange Tiles** (2027-01-01, 2.4.18, `/arrange` mappings, `arrangeHtml`) is a page for each ticked dashboard where every tile,
+  the app's or not, is dragged to a new place, as the hub's own dashboards have no drag and drop. Save changes only `row`
+  and `col`, refuses if the dashboard is no longer as the page read it, and first keeps a copy in File Manager
+  (`...-before-arranging.json`). Dropped mostly on one of its own size a tile changes places with it; otherwise what is in the way moves down.
 
 - **Removing** (2026-12-15): each track and sensor has Remove, and the page has Remove all tracks, Remove all
   sensors and Delete everything (tracks, sensors, every virtual device of the app, the master included), each

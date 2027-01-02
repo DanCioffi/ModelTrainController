@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.17, also in appVersion() below. The driver has its own number.
+ * Version 2.4.18, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -65,6 +65,9 @@ mappings {
   path("/map/forget") { action: [POST: "mapForget"] }
   path("/map/label") { action: [POST: "mapLabel"] }
   path("/map/show") { action: [POST: "mapShow"] }
+  // Arrange Tiles (2027-01-01).
+  path("/arrange/:id") { action: [GET: "arrangePage"] }
+  path("/arrange/:id/save") { action: [POST: "arrangeSave"] }
   // The colour picker on the app's page (2026-12-17).
   path("/colour") { action: [POST: "tileColourChosen"] }
 }
@@ -72,7 +75,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.17"
+  return "2.4.18"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -359,6 +362,13 @@ private void dashboardSection(boolean tilesReady) {
       // Dashboard 2026-12-21, the owner's words).
       if (chosenDashboards() || settings.layoutMap) {
         input(name: "putTilesBack", type: "button", title: "Add Tiles to the Dashboard")
+      }
+      // A page for each, as the hub's own dashboards have no drag and drop (2027-01-01, 2.4.18).
+      if (atomicState.accessToken) {
+        (chosenDashboards() - newDashboard()).findAll { found[it] }.each { id ->
+          paragraph "<a href='/apps/api/" + app.id + "/arrange/" + id + "?access_token=" + atomicState.accessToken +
+                    "' target='_blank'><b>Arrange Tiles on " + found[id].toString().replace("&", "&amp;").replace("<", "&lt;") + "</b></a>: drag them where you want them."
+        }
       }
       // The owner's request (2027-01-01): a button, the kinds of tile to tick, and a second button that does it.
       if (chosenDashboards()) {
@@ -2578,6 +2588,391 @@ private String shellyTileHtml() {
       .catch(function () { misses++; draw(); });
   }, 5000);
   draw();
+</script>
+</body>
+</html>'''
+}
+
+// --- Arrange Tiles (2027-01-01, 2.4.18) -----------------------------------------------------------------------------
+// "I can't drag and drop tiles on the dashboard": the hub's dashboards move a tile only by arrows or a grid in its own
+// editor. This page shows a dashboard's tiles as boxes to drag, every one of them and not only the app's. Only row and
+// col change, and only when Save is clicked: the layout is read again then, and nothing is written if it is no longer as
+// the page last saw it.
+
+private boolean arrangeable(String id) {
+  return id && (chosenDashboards() - newDashboard()).contains(id)
+}
+
+private def arrangeRefused(int status, String why) {
+  return render(status: status, contentType: "text/plain", data: why)
+}
+
+def arrangePage() {
+  String id = params.id
+  if (!arrangeable(id)) return arrangeRefused(404, "That dashboard is not ticked in Model Train Controller.")
+  try {
+    Map dashboard = readDashboard(id)
+    Map layout = readLayout(id, dashboard.token as String)
+    return render(status: 200, contentType: "text/html",
+                  data: arrangeHtml().replace("ARRANGE_STATE", arrangeJson(dashboard.name as String, layout).replace("<", "\\x3c")))
+  } catch (Exception e) {
+    log.warn "Arrange Tiles: dashboard ${id} could not be read: ${e.message}"
+    return arrangeRefused(500, "The dashboard could not be read: ${e.message}")
+  }
+}
+
+private String arrangeJson(String name, Map layout) {
+  List tiles = layout.tiles as List
+  Map names = deviceNamesFor(tiles.collect { it.device?.toString() }.findAll { it?.isInteger() }.unique())
+  Map colours = arrangeColours()
+  int columns = wholeNumber(layout.cols, 4)
+  List shown = tiles.collect { tile ->
+    String device = tile.device?.toString()
+    int wide = Math.max(1, wholeNumber(tile.colSpan, 1))
+    int col = Math.max(1, wholeNumber(tile.col, 1))
+    columns = Math.max(columns, col + wide - 1)
+    String kind = (tile.template ?: "tile").toString()
+    [id: wholeNumber(tile.id, -1), row: Math.max(1, wholeNumber(tile.row, 1)), col: col, wide: wide,
+     high: Math.max(1, wholeNumber(tile.rowSpan, 1)), name: names[device] ?: (device?.isInteger() ? "Device " + device : kind),
+     kind: kind == "attribute" ? "attribute " + (tile.templateExtra ?: "") : kind, colour: colours[device] ?: "#5f6b7a"]
+  }
+  int across = wholeNumber(layout.colWidth, 0)
+  int down = wholeNumber(layout.rowHeight, 0)
+  // Cells with no set size share out the screen, so their shape is anybody's guess.
+  BigDecimal shape = across > 0 && down > 0 ? (down as BigDecimal).divide(across as BigDecimal, 3, java.math.RoundingMode.HALF_UP) : 0.8
+  return groovy.json.JsonOutput.toJson([name: name, cols: columns, shape: shape, tiles: shown])
+}
+
+private Map arrangeColours() {
+  Map colours = [:]
+  trackList().each { n ->
+    (tiledDevices(n) + [trackSwitch(n)]).findAll { it }.each { colours[it.id.toString()] = tileColour(n) }
+  }
+  sensorList().collect { sensorDevice(it, 1) }.findAll { it }.each { colours[it.id.toString()] = sensorColour() }
+  if (masterSwitch()) colours[masterSwitch().id.toString()] = masterGreen()
+  return colours
+}
+
+// The app can name its own devices and those it was given. The rest of a dashboard's are asked of the hub's own list.
+private Map deviceNamesFor(List ids) {
+  Map names = [:]
+  (getChildDevices() + appDevices()).each { names[it.id.toString()] = it.displayName }
+  shellys().each { id, device -> names[id] = parseJson(device.currentValue("shelly") as String)?.name }
+  if (ids.any { !names[it] }) {
+    try {
+      List waiting = [] + ((parseJson(getPage("/hub2/devicesList").text as String)?.devices ?: []) as List)
+      while (waiting) {
+        def node = waiting.remove(0)
+        if (!(node instanceof Map)) continue
+        String id = node.data?.id?.toString()
+        if (id && node.data?.name && !names[id]) names[id] = node.data.name.toString()
+        waiting.addAll((node.children ?: []) as List)
+      }
+    } catch (Exception e) {
+      debug "Arrange Tiles: the hub's device names could not be read: ${e.message}"
+    }
+  }
+  return names
+}
+
+// moves is id.row.col.row.col for each tile moved, its old place and then its new, joined by underscores.
+def arrangeSave() {
+  String id = params.id
+  if (!arrangeable(id)) return arrangeRefused(404, "that dashboard is not ticked in Model Train Controller.")
+  Map moves = [:]
+  for (part in (params.moves ?: "").toString().tokenize("_")) {
+    List numbers = part.tokenize(".")
+    if (numbers.size() != 5 || numbers.any { !it.isInteger() || (it as Integer) < 0 || (it as Integer) > 10000 } ||
+        (numbers[3] as Integer) < 1 || (numbers[4] as Integer) < 1) return arrangeRefused(400, "the places sent could not be read.")
+    moves[numbers[0]] = numbers.collect { it as Integer }
+  }
+  if (!moves) return arrangeRefused(400, "no tile was moved.")
+  if (now() - ((atomicState.dashboardsBusy ?: 0) as Long) < 120000) {
+    return arrangeRefused(409, "the app is updating the dashboards. Try again in a minute.")
+  }
+  atomicState.dashboardsBusy = now()
+  try {
+    Map dashboard = readDashboard(id)
+    Map layout = readLayout(id, dashboard.token as String)
+    List tiles = layout.tiles as List
+    boolean same = tiles.size().toString() == params.count?.toString() && moves.every { tileId, m ->
+      List those = tiles.findAll { it.id?.toString() == tileId }
+      those.size() == 1 && Math.max(1, wholeNumber(those[0].row, 1)) == m[1] && Math.max(1, wholeNumber(those[0].col, 1)) == m[2]
+    }
+    if (!same) return arrangeRefused(409, "the dashboard has changed since this page was opened. Refresh this page and arrange it again.")
+    // As it was before this arranging, each time; backUpLayout keeps only the first copy ever.
+    uploadHubFile("modelTrainController-dashboard-" + id + "-before-arranging.json", groovy.json.JsonOutput.toJson(layout).getBytes("UTF-8"))
+    int last = wholeNumber(layout.rows, 1)
+    List changed = tiles.collect { tile ->
+      List m = moves[tile.id?.toString()] as List
+      Map now = m ? (tile as Map) + [row: m[3], col: m[4]] : tile as Map
+      if (m) last = Math.max(last, (m[3] as Integer) + Math.max(1, wholeNumber(tile.rowSpan, 1)) - 1)
+      now
+    }
+    saveLayout(id, dashboard.token as String, layout + [tiles: changed, rows: last])
+    log.info "Dashboard ${dashboard.name}: ${moves.size()} tiles moved with Arrange Tiles"
+    return render(status: 200, contentType: "text/plain", data: "Saved")
+  } catch (Exception e) {
+    log.error "Arrange Tiles: dashboard ${id} could not be saved: ${e.message}"
+    return arrangeRefused(500, "${e.message}")
+  } finally {
+    atomicState.dashboardsBusy = 0
+  }
+}
+
+private String arrangeHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Arrange Tiles</title>
+<style>
+  body { margin: 0; background: #1d2126; color: #fff; font: 15px/1.4 Roboto, Arial, sans-serif; }
+  header { position: sticky; top: 0; z-index: 10; background: #2b3138; padding: 10px 16px; display: flex; flex-wrap: wrap;
+           gap: 8px 12px; align-items: center; box-shadow: 0 2px 6px #0008; }
+  h1 { font-size: 18px; margin: 0 8px 0 0; }
+  button.do { font: inherit; padding: 7px 16px; border: 1px solid #8a95a3; border-radius: 6px; background: #3a424c; color: #fff; cursor: pointer; }
+  button.do:disabled { opacity: .45; cursor: default; }
+  #save:not(:disabled) { background: #2e7d32; border-color: #7ac47e; font-weight: 700; }
+  button:focus-visible { outline: 3px solid #8ab4f8; outline-offset: 1px; }
+  #said { flex-basis: 100%; min-height: 1.4em; }
+  #said.bad { color: #ffb4a9; }
+  /* Room at the right to scroll by on a touch screen, where a finger on a tile drags it. */
+  #grid { position: relative; margin: 16px 44px 40px 16px; }
+  .tile { position: absolute; box-sizing: border-box; padding: 4px; border: 1px solid #0006; border-radius: 6px; overflow: hidden;
+          color: #fff; text-shadow: 0 1px 2px #000, 0 0 3px #000; font: inherit; font-size: 12px; line-height: 1.2;
+          text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+          transition: left .15s, top .15s; }
+  .tile b { display: block; overflow-wrap: anywhere; }
+  .tile.moved { border: 2px solid #ffd54f; }
+  .tile.held { z-index: 5; opacity: .85; cursor: grabbing; transition: none; box-shadow: 0 6px 18px #000; }
+  #target { position: absolute; box-sizing: border-box; border: 3px dashed #ffd54f; border-radius: 6px; display: none; z-index: 4; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { .tile { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <button class="do" id="save" type="button" disabled>Save</button>
+  <button class="do" id="undo" type="button" disabled>Undo</button>
+  <button class="do" id="over" type="button" disabled>Start over</button>
+  <div id="said" role="status"></div>
+</header>
+<div id="grid"><div id="target"></div></div>
+<script>
+  var board = ARRANGE_STATE;
+  var HELP = "Drag a tile to a new place, or select it and use the arrow keys. Nothing changes on the dashboard until you click Save.";
+  var tiles = board.tiles, earlier = [], boxes = {}, held = null, saving = false, cellW = 100, cellH = 90;
+  var grid = document.getElementById("grid"), target = document.getElementById("target"), said = document.getElementById("said");
+  function $(id) { return document.getElementById(id); }
+
+  // --- Where everything goes
+
+  function overlap(a, b) {
+    return a.row < b.row + b.high && b.row < a.row + a.high && a.col < b.col + b.wide && b.col < a.col + a.wide;
+  }
+
+  function find(list, id) { return list.filter(function (t) { return t.id === id; })[0]; }
+
+  // The tiles with one put at row, col. Dropped mostly on one of its own size, the two change places. Otherwise it goes where it
+  // was put, and whatever is in its way moves down just far enough, pushing down what is below it in turn. Tiles that
+  // already lay over each other are left so.
+  function put(before, id, row, col) {
+    var list = before.map(function (t) { return Object.assign({}, t); });
+    var me = find(list, id), was = { row: me.row, col: me.col };
+    me.row = Math.max(1, row);
+    me.col = Math.max(1, Math.min(col, board.cols - me.wide + 1));
+    if (me.row === was.row && me.col === was.col) return before;
+    var others = list.filter(function (t) { return t !== me; });
+    var twin = others.filter(function (t) {
+      return t.wide === me.wide && t.high === me.high &&
+        (t.wide - Math.abs(t.col - me.col)) * (t.high - Math.abs(t.row - me.row)) * 2 >= t.wide * t.high && overlap(t, me);
+    })[0];
+    if (twin) {
+      me.row = twin.row; me.col = twin.col; twin.row = was.row; twin.col = was.col;
+      return list;
+    }
+    var placed = [me];
+    others.sort(function (a, b) { return a.row - b.row || a.col - b.col; }).forEach(function (t) {
+      var start = find(before, t.id);
+      for (;;) {
+        var hit = placed.filter(function (p) { return overlap(p, t) && !(p !== me && overlap(find(before, p.id), start)); })[0];
+        if (!hit) break;
+        t.row = hit.row + hit.high;
+      }
+      placed.push(t);
+    });
+    return list;
+  }
+
+  function moved() {
+    return tiles.filter(function (t) { var was = find(board.tiles, t.id); return was.row !== t.row || was.col !== t.col; });
+  }
+
+  // --- The picture of it
+
+  function size() {
+    var room = Math.max(240, document.documentElement.clientWidth - 60);
+    cellW = Math.max(6, Math.min(150, room / board.cols));
+    cellH = Math.max(6, cellW * board.shape);
+  }
+
+  function lay(box, t) {
+    box.style.left = (t.col - 1) * cellW + 2 + "px";
+    box.style.top = (t.row - 1) * cellH + 2 + "px";
+    box.style.width = t.wide * cellW - 4 + "px";
+    box.style.height = t.high * cellH - 4 + "px";
+  }
+
+  function draw() {
+    size();
+    var last = 1, tallest = 1, changed = moved();
+    tiles.forEach(function (t) {
+      last = Math.max(last, t.row + t.high - 1);
+      tallest = Math.max(tallest, t.high);
+      var box = boxes[t.id];
+      if (!box) {
+        box = boxes[t.id] = document.createElement("button");
+        box.type = "button";
+        box.dataset.id = t.id;
+        var name = document.createElement("b");
+        name.textContent = t.name;
+        box.appendChild(name);
+        box.appendChild(document.createTextNode(t.kind));
+        box.style.background = t.colour;
+        box.title = t.name + ", " + t.kind;
+        box.addEventListener("pointerdown", take);
+        box.addEventListener("keydown", step);
+        grid.appendChild(box);
+      }
+      box.className = "tile" + (changed.indexOf(t) >= 0 ? " moved" : "");
+      if (!held || held.id !== t.id) lay(box, t);
+    });
+    // Room below the last tile to drop one into.
+    grid.style.height = (last + tallest * 2) * cellH + "px";
+    grid.style.width = board.cols * cellW + "px";
+    $("save").disabled = saving || !changed.length;
+    $("undo").disabled = saving || !earlier.length;
+    $("over").disabled = saving || !changed.length;
+  }
+
+  function say(text, bad) { said.textContent = text; said.className = bad ? "bad" : ""; }
+
+  function count() {
+    var n = moved().length;
+    say(n ? n + (n === 1 ? " tile has" : " tiles have") + " moved, outlined in yellow. Click Save to change the dashboard." : HELP);
+  }
+
+  function change(next) {
+    if (next === tiles) return;
+    earlier.push(tiles);
+    tiles = next;
+    draw();
+    count();
+  }
+
+  // --- Dragging
+
+  function take(event) {
+    if (saving || held || event.button > 0) return;
+    var t = find(tiles, Number(this.dataset.id));
+    var place = this.getBoundingClientRect();
+    held = { id: t.id, box: this, t: t, pointer: event.pointerId, dx: event.clientX - place.left, dy: event.clientY - place.top,
+             x: event.clientX, y: event.clientY, row: t.row, col: t.col };
+    try { this.setPointerCapture(event.pointerId); } catch (e) {}
+    this.classList.add("held");
+    requestAnimationFrame(scroll);
+  }
+
+  function follow() {
+    var area = grid.getBoundingClientRect();
+    var left = held.x - held.dx - area.left, top = held.y - held.dy - area.top;
+    held.box.style.left = left + "px";
+    held.box.style.top = top + "px";
+    held.row = Math.max(1, Math.round(top / cellH) + 1);
+    held.col = Math.max(1, Math.min(Math.round(left / cellW) + 1, board.cols - held.t.wide + 1));
+    lay(target, { row: held.row, col: held.col, wide: held.t.wide, high: held.t.high });
+    target.style.display = "block";
+  }
+
+  // Held near the top or bottom of the window, the page scrolls.
+  function scroll() {
+    if (!held) return;
+    var top = document.querySelector("header").offsetHeight + 30, bottom = window.innerHeight - 40;
+    var by = held.y < top ? -10 : held.y > bottom ? 10 : 0;
+    if (by && held.went) { window.scrollBy(0, by); follow(); }
+    requestAnimationFrame(scroll);
+  }
+
+  window.addEventListener("pointermove", function (event) {
+    if (!held || event.pointerId !== held.pointer) return;
+    // A press that only trembles is not a drag.
+    if (!held.went && Math.abs(event.clientX - held.x) + Math.abs(event.clientY - held.y) < 5) return;
+    held.went = true;
+    held.x = event.clientX;
+    held.y = event.clientY;
+    follow();
+  });
+
+  function drop(keep) {
+    if (!held) return;
+    var was = held;
+    held = null;
+    target.style.display = "none";
+    was.box.classList.remove("held");
+    if (keep && was.went) change(put(tiles, was.id, was.row, was.col));
+    draw();
+  }
+  window.addEventListener("pointerup", function (event) { if (held && event.pointerId === held.pointer) drop(true); });
+  window.addEventListener("pointercancel", function (event) { if (held && event.pointerId === held.pointer) drop(false); });
+  window.addEventListener("keydown", function (event) { if (event.key === "Escape") drop(false); });
+
+  function step(event) {
+    var by = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[event.key];
+    if (!by || saving || held) return;
+    event.preventDefault();
+    var t = find(tiles, Number(this.dataset.id));
+    change(put(tiles, t.id, t.row + by[0], t.col + by[1]));
+  }
+
+  // --- The buttons
+
+  $("undo").onclick = function () { tiles = earlier.pop(); draw(); count(); };
+  $("over").onclick = function () { change(board.tiles); };
+  $("save").onclick = function () {
+    // Each tile's old place goes too, so the hub can tell whether the dashboard has changed since.
+    var list = moved().map(function (t) {
+      var was = find(board.tiles, t.id);
+      return [t.id, was.row, was.col, t.row, t.col].join(".");
+    }).join("_");
+    saving = true;
+    draw();
+    say("Saving...");
+    fetch(location.pathname + "/save" + location.search + "&count=" + tiles.length + "&moves=" + list, { method: "POST", cache: "no-store" })
+      .then(function (reply) {
+        return reply.text().then(function (text) { if (!reply.ok) throw new Error(text); });
+      })
+      .then(function () {
+        saving = false;
+        board.tiles = tiles;
+        earlier = [];
+        draw();
+        say("Saved. If the dashboard is open somewhere, refresh it to see the new arrangement.");
+      })
+      .catch(function (e) {
+        saving = false;
+        draw();
+        say("Not saved: " + (e.message || "no answer from the hub"), true);
+      });
+  };
+  window.addEventListener("beforeunload", function (event) { if (moved().length) event.preventDefault(); });
+  window.addEventListener("resize", draw);
+
+  document.title = "Arrange " + board.name;
+  $("title").textContent = "Arrange Tiles: " + board.name;
+  draw();
+  say(tiles.length ? HELP : "This dashboard has no tiles yet.");
 </script>
 </body>
 </html>'''
