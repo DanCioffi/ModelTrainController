@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.16, also in appVersion() below. The driver has its own number.
+ * Version 2.4.17, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -53,6 +53,9 @@ mappings {
   path("/device/:id/state") { action: [GET: "deviceTileState"] }
   path("/device/:id/turn/:to") { action: [POST: "deviceTileTurn"] }
   path("/device/:id/level/:v") { action: [POST: "deviceTileLevel"] }
+  // A Shelly's own tile (2027-01-01).
+  path("/shelly/:id") { action: [GET: "shellyTilePage"] }
+  path("/shelly/:id/state") { action: [GET: "shellyTileState"] }
   // The layout map (2026-12-29).
   path("/map") { action: [GET: "mapPage"] }
   path("/map/state") { action: [GET: "mapState"] }
@@ -69,7 +72,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.16"
+  return "2.4.17"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -360,8 +363,8 @@ private void dashboardSection(boolean tilesReady) {
       // The owner's request (2027-01-01): a button, the kinds of tile to tick, and a second button that does it.
       if (chosenDashboards()) {
         if (atomicState.confirmDeleteTiles) {
-          paragraph "<b>Delete which tiles?</b> They are taken off the dashboards ticked above. The tracks, accessories and " +
-                    "sensors themselves, and the master switch's tile, stay. Add Tiles to the Dashboard puts them back."
+          paragraph "<b>Delete which tiles?</b> They are taken off the dashboards ticked above. The tracks, accessories, " +
+                    "sensors and Shellys themselves, and the master switch's tile, stay. Add Tiles to the Dashboard puts them back."
           input(name: "deleteTileTypes", type: "enum", title: "Tiles to delete", options: tileTypes(), multiple: true,
                 required: false, submitOnChange: true)
           if (chosenTileTypes()) input(name: "confirmDeleteTiles", type: "button", title: "Yes, delete these tiles")
@@ -1072,6 +1075,9 @@ def initialize() {
   }
   if (settings.logEnable) runIn(1800, "logsOff")
 
+  showShellyTiles()
+  allDevices().findAll { it.hasCommand("setShellyMessage") }.each { device -> subscribe(device, "statusTile", "shellyTileAsked") }
+
   // Left until the save is over: it talks to the hub's own pages, and must not hold up or fail the trains.
   if (chosenDashboards() || settings.layoutMap) {
     atomicState.dashboardResults = ["Updating the dashboards. Open this page again in a minute to see how it went."]
@@ -1561,6 +1567,8 @@ def everyMinute() {
     showTrack(n)
   }
   masterDevicesOff()
+  showShellyTiles()
+  addNewShellys()
 }
 
 // Turns the master at the moment a time passes, not for as long as it is between the two, so that turning it by hand
@@ -2218,8 +2226,12 @@ private String deviceFrame(int n, device) {
   String token = atomicState.accessToken
   if (!token) return "Turn on OAuth for Model Train Controller in Apps Code"
   String version = (appVersion() + device.displayName + tileColour(n) + offRed()).hashCode().toString()
-  return "<div style='width:1px;height:1px;overflow:hidden'><iframe src='/apps/api/" + app.id + "/device/" +
-         device.id + "?access_token=" + token + "&amp;v=" + version +
+  return pixelFrame("/device/" + device.id, token, version)
+}
+
+private String pixelFrame(String path, String token, String version) {
+  return "<div style='width:1px;height:1px;overflow:hidden'><iframe src='/apps/api/" + app.id + path +
+         "?access_token=" + token + "&amp;v=" + version +
          "' style='display:block;height:100%;width:100%;border:none'></iframe></div>"
 }
 
@@ -2404,6 +2416,167 @@ private String deviceTileHtml() {
   setInterval(function () {
     if (!document.hidden && !sliding && !busy && Date.now() - asked > 5000) ask("/state", "GET").catch(function () {});
   }, 1000);
+  draw();
+</script>
+</body>
+</html>'''
+}
+
+// --- A Shelly's tile (2027-01-01, 2.4.17) --------------------------------------------------------------------------
+// "I would like a tile added to the dashboard for each Shelly that will be colored Red, Yellow or green": Offline, Startup
+// or Online, two tiles high, with each of its five channels Online or Offline. The app is given the Shelly's outputs, not
+// the Shelly, so it reads the state from one of them, finds the Shelly's id by it, and sends the page back through it.
+
+// The Shelly's device id: one of its outputs. Empty for a Shelly whose drivers are older than this.
+private Map shellys() {
+  Map found = [:]
+  allDevices().findAll { it.hasCommand("setShellyTile") }.each { device ->
+    try {
+      String id = device.getParentDeviceId()?.toString()
+      if (id && !found[id] && device.currentValue("shelly")) found[id] = device
+    } catch (Exception e) {
+      debug "${device.displayName}: could not find its Shelly: ${e.message}"
+    }
+  }
+  return found
+}
+
+private void showShellyTiles() {
+  String token = atomicState.accessToken
+  String version = (appVersion() + offRed() + masterGreen()).hashCode().toString()
+  shellys().each { id, device ->
+    try {
+      // The hub drops an event that changes nothing. A pixel in size until it is on a dashboard, as deviceFrame's is.
+      device.setShellyTile(token ? pixelFrame("/shelly/" + id, token, version) : "Turn on OAuth for Model Train Controller in Apps Code")
+    } catch (Exception e) {
+      debug "${device.displayName}: could not give its Shelly a tile: ${e.message}"
+    }
+  }
+}
+
+// A Shelly seen for the first time gets its tile without a Save ("Add the tiles for the Shellys automatically").
+private void addNewShellys() {
+  List known = (atomicState.shellysKnown ?: []) as List
+  List here = shellys().keySet() as List
+  if (!here.any { !known.contains(it) } || !chosenDashboards()) return
+  atomicState.shellysKnown = (known + here).unique()
+  runIn(3, "updateDashboards")
+}
+
+// Add Status Tile pressed on a Shelly's own page. All its outputs pass it on, so it can come here up to five times.
+def shellyTileAsked(evt) {
+  String from = evt.deviceId.toString()
+  String id = allDevices().find { it.id.toString() == from }?.getParentDeviceId()?.toString()
+  if (!id || !shellys()[id]) return
+  if (!(chosenDashboards() - newDashboard())) {
+    tellShelly(id, "No dashboard is ticked. In Model Train Controller open Everything Else, tick one under Dashboards and click Save.")
+    return
+  }
+  atomicState.shellysAsked = (((atomicState.shellysAsked ?: []) as List) + id).unique()
+  runIn(2, "updateDashboards")
+}
+
+private void tellShelly(String id, String text) {
+  try {
+    shellys()[id]?.setShellyMessage(text)
+  } catch (Exception e) {
+    debug "could not answer Shelly ${id}: ${e.message}"
+  }
+}
+
+def shellyTileState() {
+  def device = shellys()[params.id?.toString()]
+  if (!device) return render(status: 404, contentType: "text/plain", data: "No such Shelly")
+  return render(status: 200, contentType: "application/json", data: device.currentValue("shelly", true))
+}
+
+def shellyTilePage() {
+  def device = shellys()[params.id?.toString()]
+  if (!device) return render(status: 404, contentType: "text/plain", data: "No such Shelly")
+  // A name could hold the end of a script; JSON may write its < another way.
+  return render(status: 200, contentType: "text/html",
+                data: shellyTileHtml().replace("SHELLY_STATE", device.currentValue("shelly", true).toString().replace("<", "\\u003c"))
+                                      .replace("OFF_RED", offRed()).replace("ON_GREEN", masterGreen()))
+}
+
+private String shellyTileHtml() {
+  return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shelly</title>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { display: flex; flex-direction: column; align-items: center; padding: 8px 4px 4px; box-sizing: border-box;
+         font-family: Roboto, Arial, sans-serif; color: #fff; }
+  body.startup { color: #000; }
+  #state { font-size: 20px; font-weight: 700; line-height: 1.2; }
+  #channels { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 3px; margin: 0; padding: 0;
+              list-style: none; font-size: 13px; line-height: 1.25; }
+  #channels li { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  #channels i { width: 9px; height: 9px; border: 1px solid #fff; border-radius: 50%; flex: none; }
+  body.startup #channels i { border-color: #000; }
+  #name { font-size: 13px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div id="state" role="status"></div>
+<ul id="channels"></ul>
+<div id="name"></div>
+<script>
+  var shelly = SHELLY_STATE;
+  var misses = 0;
+  var COLOURS = { online: "ON_GREEN", startup: "#fbc02d", offline: "OFF_RED", unknown: "#616161" };
+  var WORDS = { online: "Online", startup: "Startup", offline: "Offline", unknown: "No answer from the hub" };
+
+  // As the other tiles' pages do: colour the dashboard's tile around this page and let the page cover it.
+  function fillTile(colour) {
+    try {
+      var frame = window.frameElement;
+      var tile = frame && frame.closest(".tile");
+      if (!tile) return;
+      var holder = frame.parentElement;
+      if (holder !== tile) holder.style.cssText = "position:absolute;top:0;left:0;right:0;bottom:0";
+      tile.style.setProperty("position", "relative", "important");
+      tile.style.setProperty("padding", "0", "important");
+      tile.style.setProperty("background", colour, "important");
+      tile.style.setProperty("box-shadow", "none", "important");
+      tile.style.setProperty("border-color", colour, "important");
+      Array.prototype.forEach.call(tile.querySelectorAll(".tile-contents, .tile-primary"), function (box) {
+        box.style.setProperty("position", "static", "important");
+      });
+      var title = tile.querySelector(".tile-title");
+      if (title) title.style.setProperty("visibility", "hidden", "important");
+    } catch (e) {}
+  }
+
+  function draw() {
+    // Three questions unanswered: green would be a guess by then, so it goes grey.
+    var now = misses >= 3 ? "unknown" : (WORDS[shelly.state] ? shelly.state : "offline");
+    document.body.className = now;
+    document.body.style.background = COLOURS[now];
+    fillTile(COLOURS[now]);
+    document.getElementById("state").textContent = WORDS[now];
+    var list = document.getElementById("channels");
+    list.textContent = "";
+    if (now !== "unknown") (shelly.channels || []).forEach(function (on, i) {
+      var line = document.createElement("li"), dot = document.createElement("i");
+      dot.style.background = on ? "#69f07a" : "#b71c1c";
+      line.appendChild(dot);
+      line.appendChild(document.createTextNode("Channel " + (i + 1) + ": " + (on ? "Online" : "Offline")));
+      list.appendChild(line);
+    });
+    document.getElementById("name").textContent = shelly.name || "";
+  }
+
+  setInterval(function () {
+    if (document.hidden) return;
+    fetch(location.pathname + "/state" + location.search, { cache: "no-store" })
+      .then(function (reply) { if (!reply.ok) throw new Error(reply.status); return reply.json(); })
+      .then(function (answer) { shelly = answer; misses = 0; draw(); })
+      .catch(function () { misses++; draw(); });
+  }, 5000);
   draw();
 </script>
 </body>
@@ -3802,7 +3975,11 @@ def updateDashboards() {
   }
   atomicState.dashboardsBusy = now()
   List results = []
+  // A tile asked for from a Shelly's page goes back even if it was deleted. One still there is not added twice.
+  List asked = (atomicState.shellysAsked ?: []) as List
+  atomicState.shellysAsked = []
   try {
+    asked.each { forgetTiles(it.toString()) }
     List ids = chosenDashboards()
     if (ids.contains(newDashboard())) {
       ids = ids - newDashboard()
@@ -3834,6 +4011,7 @@ def updateDashboards() {
   } finally {
     atomicState.dashboardResults = results
     atomicState.dashboardsBusy = 0
+    asked.each { id -> tellShelly(id.toString(), "Status tile: " + results.join(" ").replace("already up to date", "already on it")) }
   }
 }
 
@@ -3882,7 +4060,7 @@ def removeTiles() {
 }
 
 private Map tileTypes() {
-  return ["tracks": "Tracks", "accessories": "Accessories", "sensors": "Sensors"]
+  return ["tracks": "Tracks", "accessories": "Accessories", "sensors": "Sensors", "shellys": "Shellys"]
 }
 
 private List chosenTileTypes() {
@@ -4001,6 +4179,10 @@ private List wantedTiles() {
   sensorList().findAll { sensorDevice(it, 1) }.each { c ->
     wanted << [device: sensorDevice(c, 1).id.toString(), template: "attribute", templateExtra: "tile", group: "sensors"]
   }
+  // Each Shelly with an output in the app's lists (2027-01-01).
+  shellys().keySet().each { id ->
+    wanted << [device: id, template: "attribute", templateExtra: "tile", tall: true, group: "shellys"]
+  }
   // One colour device on several channels' tracks is still one tile.
   return wanted.unique { tileName(it) }
 }
@@ -4102,7 +4284,7 @@ private Map withTiles(Map layout, List fresh) {
       master = null
     }
   }
-  ["tracks", "accessories", "sensors"].each { group ->
+  ["tracks", "accessories", "sensors", "shellys"].each { group ->
     List those = fresh.findAll { !it.map && (it.group == group || (group == "tracks" && it.group == "master")) }
     if (group == "tracks" && master) those = [master] + those
     // A Motor Control device's page is twice the height (2026-12-28), in rows of its own below the rest of its group.

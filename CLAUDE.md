@@ -44,6 +44,11 @@ after 3 minutes of silence). Its `tile` is a pixel in size until it finds itself
 The same command with on or off, Set Master Switch State on the output's page, works the real master (Channel 1.2, 2.4.12,
 2027-01-01): its `masterSwitch` becomes "turn on" or "turn off", which the app's `masterAsked` acts on and answers.
 Reboot (1.6) turns every output off, then restarts the Shelly.
+Each Shelly has a dashboard tile (driver 1.7, Channel 1.3, app 2.4.17, 2027-01-01, `/shelly` mappings, `shellys`), two tiles high:
+red Offline, yellow Startup (from Reboot until it is back, and its first 30 seconds of uptime), green Online, with each
+channel Online or Offline. The app is given only the outputs, so the driver puts the state in each output's `shelly`
+attribute, the tile hangs on the output's parent (`getParentDeviceId`), and the page goes back through `setShellyTile`. The app adds it by itself, within a minute of first seeing a
+Shelly (`addNewShellys`); Add Status Tile on the Shelly's page puts back one taken off, and `message` says if it was there.
 It takes an Ethernet and a Wi-Fi address (1.5, 2027-01-01, `ipAddress` and `wifiAddress`): Ethernet first, Wi-Fi when that does not
 answer (`anyReply`), and Ethernet tried again each minute (`tryEthernet`). `connection` shows which is in use.
 An output that is off shows level 0 (1.3, 2026-12-31), and comes back on at the level kept in `lastLevel`.

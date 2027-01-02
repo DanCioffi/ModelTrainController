@@ -1,7 +1,7 @@
 /**
  * Model Train Controller Shelly RGBWW - a Shelly Pro RGBWW PM as five separate dimmers, one train to an output.
  *
- * Version 1.6. It has its own number, apart from the app's.
+ * Version 1.7. It has its own number, apart from the app's.
  *
  * Written 2026-12-28 at the owner's request ("write the Shelly RGBWW driver"), for DC tracks on a Shelly Pro RGBWW PM in
  * its Lights x5 profile ("light" in Shelly's API), which runs each of its five outputs as a dimmer of its own. It talks
@@ -36,6 +36,10 @@
  * address changed, and the hub could no longer turn a train off). Ethernet is used while it answers. What it does not
  * answer is sent to Wi-Fi at once, and so is everything after it, with Ethernet tried again each minute.
  *
+ * The Shelly has a tile on the app's dashboards (1.7, 2027-01-01, the owner's request): red Offline, yellow Startup or
+ * green Online, and which of its five channels answer. This driver works those out; each output's device carries them to
+ * the app, which is given the outputs and not the Shelly, and the app's page comes back the same way.
+ *
  * First run on the owner's Shelly 2026-12-31, its output voltages right by meter 2027-01-01. Before any train goes on,
  * check each output with a meter, from the supply's + to the output. The Shelly's own password (authentication) must be
  * off: this driver does not sign in.
@@ -67,11 +71,15 @@ metadata {
     attribute "current4", "number"
     attribute "current5", "number"
     attribute "trackCurrents", "string"
+    attribute "shellyState", "enum", ["online", "startup", "offline"]
+    attribute "tile", "string"
+    attribute "message", "string"
 
     command "allChannelsOff"
     command "recreateChannels"
     command "useFiveLightsProfile"
     command "reboot"
+    command "addStatusTile"
   }
 
   preferences {
@@ -569,6 +577,8 @@ void rebootReply(resp, Map data) {
     log.warn "${device.displayName}: the Shelly was not restarted"
   } else {
     log.info "${device.displayName}: the Shelly is restarting"
+    asked[device.deviceNetworkId + "-restart"] = now()
+    showHealth()
   }
 }
 
@@ -600,6 +610,9 @@ void statusReply(resp, Map data) {
     return
   }
   answered()
+  noteUptime(status.sys?.uptime)
+  state.reporting = channelIds().findAll { ch -> status["light:" + ch] != null }
+  showHealth()
   if (data.via) sendEvent(name: "connection", value: "${data.via}, ${addresses()[data.via]}".toString())
   BigDecimal power = 0
   BigDecimal amps = 0
@@ -672,6 +685,44 @@ private void missed(resp) {
     log.warn "${device.displayName}: the Shelly at ${addresses().values().join(" or ")} has not answered three times (${resp.getErrorMessage() ?: 'no answer'}); marking it offline"
     sendEvent(name: "healthStatus", value: "offline")
   }
+  showHealth()
+}
+
+// --- The dashboard tile (1.7, 2027-01-01) --------------------------------------------------------------------------
+
+// The Shelly tells how many seconds ago it started. An uptime shorter than the time since Reboot means it has restarted.
+private void noteUptime(uptime) {
+  state.uptime = uptime != null ? wholeNumber(uptime) : null
+  Long restart = asked[device.deviceNetworkId + "-restart"] as Long
+  if (restart != null && uptime != null && wholeNumber(uptime) * 1000L < now() - restart) asked.remove(device.deviceNetworkId + "-restart")
+}
+
+// Startup from Reboot until it is back, a minute at most, and for its first half minute of running however it was
+// started. With its power off it is offline: nothing says it is starting until it answers.
+private String shellyState() {
+  Long restart = asked[device.deviceNetworkId + "-restart"] as Long
+  if (restart != null && now() - restart < 60000) return "startup"
+  String health = device.currentValue("healthStatus")
+  if (health == "offline" || ((state.misses ?: 0) as Integer) >= 3) return "offline"
+  if (health != "online" && !((state.reporting ?: []) as List)) return "startup"
+  return state.uptime != null && (state.uptime as Integer) < 30 ? "startup" : "online"
+}
+
+// A channel is online when the Shelly answers and reports it. The hub drops an event that changes nothing.
+private void showHealth() {
+  String now = shellyState()
+  boolean answering = ((state.misses ?: 0) as Integer) == 0 || now == "online"
+  if (asked[device.deviceNetworkId + "-restart"] != null) answering = false
+  List here = ((state.reporting ?: []) as List).collect { it as Integer }
+  sendEvent(name: "shellyState", value: now)
+  String all = JsonOutput.toJson([state: now, name: device.displayName,
+                                  channels: channelIds().collect { ch -> now != "offline" && answering && here.contains(ch) }])
+  channelIds().each { ch -> getChildDevice(childDni(ch))?.parse([[name: "shelly", value: all]]) }
+}
+
+// The app's page, by way of one of the outputs' devices.
+void setShellyTile(String html) {
+  sendEvent(name: "tile", value: html)
 }
 
 private void answered() {
@@ -680,4 +731,17 @@ private void answered() {
     sendEvent(name: "healthStatus", value: "online")
   }
   state.misses = 0
+}
+
+// Add Status Tile (1.7, the owner's request): the app puts the tile on its dashboards by itself, and this is for one that
+// has been taken off. Hubitat cannot hide a command's button while the tile is there, so the app answers that it is.
+void addStatusTile() {
+  setShellyMessage("Asked Model Train Controller for the tile. If this does not change within a minute, click Save in the app and try again.")
+  channelIds().each { ch ->
+    getChildDevice(childDni(ch))?.parse([[name: "statusTile", value: "add", isStateChange: true]])
+  }
+}
+
+void setShellyMessage(String text) {
+  sendEvent(name: "message", value: text)
 }
