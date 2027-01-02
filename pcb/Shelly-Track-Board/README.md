@@ -19,7 +19,7 @@ track has a fuse, a flyback diode across the motor, and a green LED that is lit 
 
 ## Ordering the board
 
-- 200 x 108 mm (version 1.1, 2027-01-02; 1.0 was 172 x 100 mm), 2 layers, 1.6 mm FR4, **2 oz copper** (say so on the order: the Gerbers don't carry it), HASL, any colour.
+- 204 x 107.7 mm (version 1.2, 2027-01-02; 1.1 was 200 x 108 mm and 1.0 was 172 x 100 mm), 2 layers, 1.6 mm FR4, **2 oz copper** (say so on the order: the Gerbers don't carry it), HASL, any colour.
 - Upload `Shelly-Track-Board-Gerbers.zip`.
 - The fuse holders' datasheet lists mounting for 1.5 mm and 2.5 mm boards. A standard 1.6 mm board should be
   the 1.5 mm case, but check one holder's locking peg in the first board before soldering all six.
@@ -40,7 +40,11 @@ Prices are approximate, as of 2026-12-28; check each maker's quote.
 
 ## Mounting
 
-The holes are 5 mm in from each corner, 190 x 98 mm apart. The copper stops at least 3 mm from every edge.
+**On a DIN rail:** the board slides into a Gaurang PHCR-200 carrier (108 mm wide, 200 mm profile) and needs no screws or
+standoffs. From the maker's drawing, its grooves are 108.0 mm apart and 1.5 mm deep, for a 1.6 mm board, and the profile is the
+board's length less 4.5 mm. The assembled carrier takes about 208 mm of rail. The copper stops at least 3 mm from every edge.
+
+**On a panel:** the holes are 5 mm in from each corner, 194 x 97.7 mm apart.
 
 The four 3.2 mm holes take four M3 female-female hex standoffs, 10 mm aluminum (Keystone 24433), with eight
 M3 x 6 mm pan head screws (McMaster-Carr 92000A116), one above and one below each standoff. `documents/Shelly-RGBWW-Track-Board-Drilling-Template.pdf`
@@ -123,7 +127,7 @@ Before trusting it unattended:
 2. Check the Safety off: set it to a few minutes, turn a track on, unplug the hub, and confirm the track goes off.
 3. Check each output with a meter before connecting track.
 
-## Checks (2026-12-28, 2026-12-30, and again 2027-01-02 for version 1.1)
+## Checks (2026-12-28, 2026-12-30, and again 2027-01-02 for version 1.2)
 
 ERC: 0 errors, 0 warnings. DRC: 0 violations, 0 unconnected pads, 0 schematic parity issues. The wire openings
 of every terminal block face the nearest board edge (checked in KiCad's 3D view).

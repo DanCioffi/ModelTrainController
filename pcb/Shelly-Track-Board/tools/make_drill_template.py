@@ -42,7 +42,7 @@ def t(x, y, s, size=3.2, anchor="start", weight="normal"):
     x, y, size, anchor, weight, s)
 
 svg = []
-svg.append(t(PW / 2, 14, "SHELLY PRO RGBWW TRACK BOARD 1.1 - DRILLING TEMPLATE", 5.5, "middle", "bold"))
+svg.append(t(PW / 2, 14, "SHELLY PRO RGBWW TRACK BOARD 1.2 - DRILLING TEMPLATE", 5.5, "middle", "bold"))
 svg.append(t(PW / 2, 21, "Print at 100% (Actual size), not Fit to page. The bar below must measure 100 mm.", 3.4, "middle"))
 svg.append(t(PW / 2, 27, "Tape it down, centre-punch each cross, drill %.1f mm for M3 screws. Seen from above, parts side up." % DRILL, 3.4, "middle"))
 # 100 mm check bar

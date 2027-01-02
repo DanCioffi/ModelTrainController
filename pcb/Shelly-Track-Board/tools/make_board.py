@@ -170,7 +170,7 @@ text("Each track: outer rails to V+ (J pin 1), center rail to CTRn (J pin 2).\n"
 
 sch = '(kicad_sch (version 20250114) (generator "eeschema") (generator_version "9.0")\n'
 sch += '(uuid %s)\n(paper "A3")\n' % q(ROOT)
-sch += '(title_block (title "Shelly Pro RGBWW PM Track Board") (date "2027-01-02") (rev "1.1") (company "Model Train Controller"))\n'
+sch += '(title_block (title "Shelly Pro RGBWW PM Track Board") (date "2027-01-02") (rev "1.2") (company "Model Train Controller"))\n'
 sch += "(lib_symbols\n" + "\n".join(lib_text[l] for l in lib_ids) + "\n)\n"
 sch += "\n".join(items) + "\n"
 sch += '(sheet_instances (path "/" (page "1")))\n(embedded_fonts no)\n)\n'
@@ -178,11 +178,14 @@ open(os.path.join(OUT, NAME + ".kicad_sch"), "w", encoding="utf-8", newline="\n"
 
 # ---------------------------------------------------------------- board
 
-# 200 x 108 mm (the owner's request, 2027-01-02; it was 172 x 100). The parts and tracks keep the places they had on the
+# 204 x 107.7 mm, to slide into the owner's DIN rail carrier, Gaurang PHCR-200 (2027-01-02; 172 x 100 before that day, and
+# 200 x 108 for an hour of it). Its drawing has the grooves 108.0 mm apart wall to wall, 1.5 mm deep and 1.65 mm high,
+# and the profile (200 mm) as the board's length less 4.5 mm. So the board could be 204.5 x 108 at the very most, and is a
+# little less each way, as board makers cut to about 0.2 mm. Nothing but bare board may be within 2.5 mm of an edge. The parts and tracks keep the places they had on the
 # smaller board, whose top left corner is still 0, 0 below, with the new room shared out around them: the board's own
 # corner is at LEFT, TOP.
-W, H = 200.0, 108.0
-LEFT, TOP = -14.0, -4.0
+W, H = 204.0, 107.7
+LEFT, TOP = -16.0, -3.8
 OX, OY = 50.0 - LEFT, 40.0 - TOP     # where 0, 0 is on the page
 
 def P(x, y):
@@ -342,7 +345,7 @@ for n in range(1, 6):
   silk("+", xc + 21.58, 13.6, 1.2)
   silk("O%d" % n, px, 84.6, 1.3)
 
-# The mounting holes: 5 mm in from each corner, a true rectangle of 190 x 98 mm (2027-01-02).
+# The mounting holes: 5 mm in from each corner, a true rectangle of 194 x 97.7 mm (2027-01-02), not needed in the carrier.
 place("H1", LEFT + 5, TOP + 5)
 place("H2", LEFT + W - 5, TOP + 5)
 place("H3", LEFT + W - 5, TOP + H - 5)
@@ -355,7 +358,7 @@ silk("SHELLY PWR", J2X + 2.54, 84.6, 1.3)
 silk("GND", J2X, 82.2, 1.0)
 silk("+", J2X + 5.08, 82.2, 1.5)
 silk("SHELLY OUTPUTS", 106.5, 81.9, 1.3)
-silk("MODEL TRAIN CONTROLLER - SHELLY PRO RGBWW TRACK BOARD 1.1", 100, 43.5, 1.5)
+silk("MODEL TRAIN CONTROLLER - SHELLY PRO RGBWW TRACK BOARD 1.2", 100, 43.5, 1.5)
 silk("2 OZ CU  1.6 MM FR4", 100, 46.5, 1.0)
 # Fuse ratings (the owner's request, 2026-12-28): beside each fuse, and in full in the free corner
 # right of J3. The track limit is the Shelly's 6 A an output; the main is the owner's
