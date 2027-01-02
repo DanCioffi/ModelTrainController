@@ -202,16 +202,21 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   for 30 seconds (`s3_seen1`, set in `sensorHandler` with the master on). Dots are dragged to their places (`s3_map1`, in
   ten-thousandths of the drawing). A stretch of track is named by clicking points along it (2.4.9; three clicks before): the browser traces the way
   between them from the drawing's own pixels (`findWay`, steps that turn only a little, so it goes straight over crossings),
-  saved in `atomicState.mapSections` and linked to a track for its state and countdown. Signals (2-track bridge, 1-track
-  stand, dwarf) are pictures, in `atomicState.mapSignals`. 2.4.3 (2026-12-30) added road traffic signals
-  (`traffic2`, `traffic3`) and a bridge and stand with the Pennsylvania's round heads (`prrbridge`, `prrstand`): three white
-  lamps level for stop, at 45 degrees up to the right for approach, upright for clear. Since 2.4.5 (2026-12-30) each head
-  follows a sensor's dot (`sensors`, one a head, with `red` and `yellow` seconds), worked out in the page (`aspect`) from
-  `s3_began1` and `s3_seen1`, so no hub timer: red for the train and a while after, yellow, then green; a road's yellow comes
-  before its red. No sensor, or being placed, every lamp is lit; master off, the railroad's are red and the road's green. Since 2.4.6 (2026-12-30)
+  saved in `atomicState.mapSections` and linked to a track for its state and countdown. Since 2.4.19 (2027-01-01) **accessories and
+  signals** (`atomicState.mapItems`, `mapItem`, `mapKinds`; the page's `KINDS` has their pictures, colours and sizes and must list the same
+  kinds) replace the signals of 2.4.1 to 2.4.18, which were removed at the owner's word. One is picked from a list, dragged on and named; Save then
+  makes its device, the hub's own Virtual Switch (`-item-n`) with the typed name, and a Switch tile for it on the ticked dashboards
+  (`wantedTiles`, group `map`). Deleting it from the map deletes device and tile. They are drawn to scale from `mapInches`, 96 for the
+  owner's 72 by 96 inch layout, as footprints, but signals with heads and crossing gates with an arm, down or upright. Sizes marked `guess` were not
+  published; each item's own can be changed on its form. A signal is red, or a gate down, while its own switch is on or what its head `follows`
+  is: a track (`t3`), a Control Point (`p7`, a reed switch's virtual switch) or a sensor's dot; worked out in the page (`aspect`), so no
+  timer runs on the hub. With the master off, those that follow something show red on the railroad and green on the road, gates up. The
+  Pennsylvania's round heads are three white lamps: level for stop, at 45 degrees up to the right for approach, upright for clear. The app never turns
+  these switches on or off, and none is tied to a real outlet: that is for a rule.
+  The page's text is in two methods, as Groovy allows 65,535 bytes in one. Since 2.4.6 (2026-12-30)
   it is a dispatcher's panel: `drawBoard` redraws the drawing, still black on white in File Manager, as white track on black,
   and a named stretch is lit only while its track is on (green) or waiting (amber). Boxes on the map and its dashboard show
-  or hide the labels and each type of signal there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. Since 2.4.7 (2026-12-30) names on
+  or hide the names and each kind of accessory there is on it (`atomicState.mapHidden`, `mapShow`), the same everywhere. Since 2.4.7 (2026-12-30) names on
   the map are the owner's own ("team track or staging track"), not the app's tracks', which only light a stretch if chosen; a
   name is moved by dragging (`label`, `mapLabel`), and removing one never touches the drawn track. A stretch is lit by
   colouring the panel's own white pixels (`light`, `centred`), never by a line over them, which wobbled. Since 2.4.8
