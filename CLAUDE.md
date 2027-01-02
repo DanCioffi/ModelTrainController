@@ -211,7 +211,9 @@ whole job is to decide when those go on and when they go off, and to be trustwor
   published; each item's own can be changed on its form. A signal is red, or a gate down, while its own switch is on or what its head `follows`
   is: a track (`t3`), a Control Point (`p7`, a reed switch's virtual switch) or a sensor's dot; worked out in the page (`aspect`), so no
   timer runs on the hub. With the master off, those that follow something show red on the railroad and green on the road, gates up. The
-  Pennsylvania's round heads are three white lamps: level for stop, at 45 degrees up to the right for approach, upright for clear. The owner's MTH traffic signal has two lights, red over green (2.4.20). The app never turns
+  Pennsylvania's round heads are three white lamps: level for stop, at 45 degrees up to the right for approach, upright for clear. The owner's MTH traffic signals (2.4.21, 2027-01-02)
+  are one item with two heads of three lights, which follow nothing: its switch lights them, and a Virtual Button (`-item-n-next`, "... Next")
+  moves them on through the page's six `STEPS` (`trafficPushed`, `mapStep1` and so on). Turned on, they begin at step 1; off, they are dark. The app never turns
   these switches on or off, and none is tied to a real outlet: that is for a rule.
   The page's text is in two methods, as Groovy allows 65,535 bytes in one. Since 2.4.6 (2026-12-30)
   it is a dispatcher's panel: `drawBoard` redraws the drawing, still black on white in File Manager, as white track on black,

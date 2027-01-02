@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.20, also in appVersion() below. The driver has its own number.
+ * Version 2.4.21, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -75,7 +75,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.20"
+  return "2.4.21"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -732,6 +732,7 @@ private void removeEverything() {
   atomicState.masterLabel = null
   // The map's device went with the rest. Its drawing is the owner's file, and stays.
   atomicState.mapSections = []
+  mapItems().each { atomicState["mapStep" + it.id] = null }
   atomicState.mapItems = []
   app.updateSetting("layoutMap", [value: false, type: "bool"])
   log.info "Everything deleted. Click Save or Done to make a new master switch"
@@ -3203,9 +3204,10 @@ def mapPlace() {
 // Everything the owner puts on the map besides the names (2027-01-01, 2.4.19: a list of "graphics ... for addition to the
 // layout map", which replaced the signals of 2.4.1 to 2.4.18): each kind with how many signal heads it has, a crossing
 // gate counting as one. Their pictures, colours and sizes are the page's own.
+// The traffic signals follow nothing, so they count as none: their button works them.
 private Map mapKinds() {
   return [platform: 0, dwarf: 1, bridge: 2, prrbridge: 2, single: 1, gateman: 0, point: 0, billboard: 0, lightboard: 0,
-          floodlight: 0, pole: 0, traffic: 1, gateleft: 1, gateright: 1, motor: 0, sound: 0, hornshed: 0, scent: 0, detector: 0]
+          floodlight: 0, pole: 0, traffic: 0, gateleft: 1, gateright: 1, motor: 0, sound: 0, hornshed: 0, scent: 0, detector: 0]
 }
 
 private List mapItems() {
@@ -3228,16 +3230,74 @@ private mapItemDevice(Map item) {
   return getChildDevice(mapItemDeviceId(item.id))
 }
 
+// The MTH traffic signals are a set of two, worked as one (2027-01-02: "if you can do a push button for the sequencing that
+// would be best and a regular switch to just turn it on"). Their switch lights them, and a virtual button of their own
+// moves them on a step. The page's STEPS says what each of the six steps shows.
+private String mapButtonId(id) {
+  return mapItemDeviceId(id) + "-next"
+}
+
+private mapButton(Map item) {
+  return item.kind == "traffic" ? getChildDevice(mapButtonId(item.id)) : null
+}
+
+private String mapButtonName(String name) {
+  return name + " Next"
+}
+
+private List mapItemDevices() {
+  return mapItems().collectMany { [mapItemDevice(it), mapButton(it)] }.findAll { it }
+}
+
+// Whichever of its devices is not there.
 private void addMapItemDevice(Map item) {
-  def device = addChildDevice("hubitat", "Virtual Switch", mapItemDeviceId(item.id), [name: item.name, label: item.name, isComponent: false])
-  device.sendEvent(name: "switch", value: "off")
-  log.info "Layout map: created the virtual switch ${item.name}"
+  if (!mapItemDevice(item)) {
+    def device = addChildDevice("hubitat", "Virtual Switch", mapItemDeviceId(item.id), [name: item.name, label: item.name, isComponent: false])
+    device.sendEvent(name: "switch", value: "off")
+    log.info "Layout map: created the virtual switch ${item.name}"
+  }
+  if (item.kind != "traffic" || mapButton(item)) return
+  String name = mapButtonName(item.name)
+  def button = addChildDevice("hubitat", "Virtual Button", mapButtonId(item.id), [name: name, label: name, isComponent: false])
+  button.sendEvent(name: "numberOfButtons", value: 1)
+  log.info "Layout map: created the virtual button ${name}"
+}
+
+private void watchTrafficSignal(Map item) {
+  if (item.kind != "traffic") return
+  if (mapItemDevice(item)) subscribe(mapItemDevice(item), "switch", "trafficSwitched")
+  if (mapButton(item)) subscribe(mapButton(item), "pushed", "trafficPushed")
+}
+
+// Turned on, they begin at the first step.
+def trafficSwitched(evt) {
+  String id = evt.deviceId.toString()
+  Map item = mapItems().find { it.kind == "traffic" && mapItemDevice(it)?.id?.toString() == id }
+  if (item && evt.value == "on") atomicState["mapStep" + item.id] = 1
+}
+
+// A press while they are off does nothing.
+def trafficPushed(evt) {
+  String id = evt.deviceId.toString()
+  Map item = mapItems().find { mapButton(it)?.id?.toString() == id }
+  if (!item || mapItemDevice(item)?.currentValue("switch") != "on") return
+  atomicState["mapStep" + item.id] = mapStep(item) % 6 + 1
+  if (settings.logEnable) log.debug "Layout map: ${item.name} is at step ${mapStep(item)}"
+}
+
+private int mapStep(Map item) {
+  return (atomicState["mapStep" + item.id] ?: 1) as int
 }
 
 // One deleted on its own page is made again, as its picture is still on the map.
 private void setUpMapItems() {
   if (atomicState.mapSignals != null) atomicState.mapSignals = null
-  mapItems().findAll { !mapItemDevice(it) }.each { addMapItemDevice(it) }
+  // Before 2.4.21 each of the set was placed by itself, and could follow a track.
+  if (mapItems().any { it.kind == "traffic" && it.follows }) {
+    atomicState.mapItems = mapItems().collect { it.kind == "traffic" ? it.findAll { key, value -> !(key in ["follows", "red", "yellow", "len", "wid"]) } : it }
+  }
+  mapItems().each { addMapItemDevice(it) }
+  mapItems().each { watchTrafficSignal(it) }
 }
 
 // The dashboards are brought up to date a little later, once for several things added one after another.
@@ -3253,7 +3313,8 @@ private List mapItemsNow() {
     boolean on = device?.currentValue("switch") == "on"
     Long changed = device?.currentState("switch")?.date?.time
     Long age = changed == null ? null : Math.max(0L, now() - changed)
-    item + [on: on, ago: on ? 0 : age, since: on ? age : null]
+    Map shown = item + [on: on, ago: on ? 0 : age, since: on ? age : null]
+    item.kind == "traffic" ? shown + [step: on ? mapStep(item) : 0] : shown
   }
 }
 
@@ -3329,16 +3390,24 @@ def mapItem() {
     // First, so that nothing is ever on the map without its switch.
     if (!old) {
       addMapItemDevice(changed)
+      watchTrafficSignal(changed)
     } else if (old.name != name) {
       def device = mapItemDevice(old)
       if (device) {
         device.setLabel(name)
         matchName(device, name)
       }
+      def button = mapButton(old)
+      if (button) {
+        button.setLabel(mapButtonName(name))
+        matchName(button, mapButtonName(name))
+      }
       log.info "Layout map: ${old.name} is now ${name}"
     }
   } catch (Exception e) {
     log.error "Layout map: the virtual switch for ${name} could not be made or renamed: ${e.message}"
+    // One of the two made, and not the other, must not be left behind.
+    if (!old && mapItemDevice(changed)) deleteChildDevice(mapItemDeviceId(changed.id))
     return mapRefused("The hub could not make or rename its virtual switch: " + e.message)
   }
   atomicState.mapItems = old ? items.collect { it.id.toString() == id ? changed : it } : items + [changed]
@@ -3349,11 +3418,10 @@ def mapItem() {
 // Off the map and its device with it ("if I delete one from the layout map the device needs to be deleted"), its tiles
 // taken off every dashboard.
 private mapItemDeleted(Map item) {
-  def device = mapItemDevice(item)
-  if (device) {
+  for (device in [mapButton(item), mapItemDevice(item)].findAll { it }) {
     String deviceId = device.id.toString()
     try {
-      deleteChildDevice(mapItemDeviceId(item.id))
+      deleteChildDevice(device.deviceNetworkId)
     } catch (Exception e) {
       log.error "Layout map: ${item.name} could not be deleted: ${e.message}"
       return mapRefused("The hub could not delete its virtual switch: " + e.message)
@@ -3361,6 +3429,7 @@ private mapItemDeleted(Map item) {
     queueTileRemoval([deviceId])
   }
   atomicState.mapItems = mapItems().findAll { it.id != item.id }
+  atomicState["mapStep" + item.id] = null
   mapUnfollow { it == "p" + item.id }
   log.info "Layout map: deleted ${item.name} and its virtual switch"
   return mapAnswer()
@@ -3580,7 +3649,16 @@ private String mapHtmlTop() {
     single: { name: "Signal bridge, single (6-83173)", box: "Single bridges", short: "Single Signal Bridge", colour: WHITE, len: 4.5, wid: 3.25, span: true, heads: [[0, 0]], type: "two" },
     gateleft: { name: "Crossing gate and signal, left-hand arm (6-62162)", box: "Left gates", short: "Crossing Gate Left", colour: WHITE, len: 3, wid: 3, guess: true, heads: [[0, 0]], gate: -1, over: [6, 4.5, 0, 0] },
     gateright: { name: "Crossing gate and signal, right-hand arm (6-62162)", box: "Right gates", short: "Crossing Gate Right", colour: WHITE, len: 3, wid: 3, guess: true, heads: [[0, 0]], gate: 1, over: [0, 4.5, 6, 0] },
-    traffic: { name: "Traffic signal, MTH (place two for the set)", box: "Traffic signals", short: "Traffic Signal", colour: "#40e0d0", len: 1.5, wid: 1.5, guess: true, road: true, heads: [[0, -2.5]], type: "two", over: [0, 3.4, 0, 0] },
+    // The set of two, worked as one: a footprint at each end of its length, head 1 on the left and head 2 on the right.
+    traffic: { name: "Traffic signals, MTH, set of two", box: "Traffic signals", short: "Traffic Signals", colour: "#40e0d0", len: 5, wid: 1.5, road: true,
+      heads: [[0, -3.3], [0, -3.3]], type: "three", over: [0, 5, 0, 0], note: "(the first spreads the pair apart; the second, each base, is an estimate)",
+      art: function (l, w, c) {
+        return [-1, 1].map(function (side) {
+          var x = side * (l - w) / 2;
+          return "<path d='M" + x + " 0V-2' stroke='" + c + "' stroke-width='0.4'/>" + rect(x - w / 2, -w / 2, w, w, c) +
+            "<text x='" + x + "' y='" + w * 0.28 + "' font-size='" + w * 0.8 + "' text-anchor='middle' fill='#000' font-weight='700'>" + (side < 0 ? 1 : 2) + "</text>";
+        }).join("");
+      } },
     gateman: { name: "Automatic Gateman", box: "Gatemen", short: "Gateman", colour: "#22c55e", len: 7, wid: 5.75 },
     point: { name: "Control Point, reed switch", box: "Control Points", short: "Control Point", colour: "#fde047", len: 0.5512, wid: 0.0787, least: 4, round: true },
     motor: { name: "Switch motor", box: "Switch motors", short: "Switch Motor", colour: "#c0c0c0", len: 2.5, wid: 1, guess: true },
@@ -3599,7 +3677,10 @@ private String mapHtmlTop() {
   };
   // The Pennsylvania's three lamps in a row stand for the colours: the way each row runs from the head's middle lamp.
   var ROWS = { r: [1, 0], y: [0.707, -0.707], g: [0, 1] };
-  var SAYS = { r: "red", y: "yellow", g: "green" }, ROUNDSAYS = { r: "horizontal", y: "45 degrees", g: "vertical" };
+  var SAYS = { r: "red", y: "yellow", g: "green", n: "dark" }, ROUNDSAYS = { r: "horizontal", y: "45 degrees", g: "vertical" };
+  // What the traffic signals' heads 1 and 2 show at each press of their button (the owner, 2027-01-02): 0 is off, both dark,
+  // and after the sixth comes the first again. One goes from green to yellow to red, then the other takes its turn.
+  var STEPS = ["nn", "gr", "yr", "ry", "rg", "ry", "yr"];
   var LAMPS = { r: "#ef4444", y: "#facc15", g: "#22c55e" };
 
   function rect(x, y, w, h, colour) {
@@ -3616,9 +3697,9 @@ private String mapHtmlTop() {
         [1.3, -1.3].forEach(function (far) { lamps.push([ROWS[row][0] * far, ROWS[row][1] * far, row]); });
       });
     } else {
-      art = "<rect x='" + (x - 0.85) + "' y='" + (y - 1.55) + "' width='1.7' height='3.1' rx='0.5' fill='#111' stroke='" + kind.colour + "' stroke-width='0.2'/>";
-      // A road's has red at the top. The owner's MTH set has two lights, not three (2027-01-02).
-      lamps = [[0, -0.72, kind.road ? "r" : "g"], [0, 0.72, kind.road ? "g" : "r"]];
+      var three = kind.type === "three", tall = three ? 4.5 : 3.1;
+      art = "<rect x='" + (x - 0.85) + "' y='" + (y - tall / 2) + "' width='1.7' height='" + tall + "' rx='0.5' fill='#111' stroke='" + kind.colour + "' stroke-width='0.2'/>";
+      lamps = three ? [[0, -1.4, "r"], [0, 0, "y"], [0, 1.4, "g"]] : [[0, -0.72, "g"], [0, 0.72, "r"]];
     }
     return art + lamps.map(function (lamp) {
       var lit = !shows || lamp[2].indexOf(shows) >= 0;
@@ -3656,9 +3737,8 @@ private String mapHtmlTop() {
       art = rect(-l / 2, -w / 2, l, w, c);
     }
     if (kind.gate) return art + gateArt(kind.gate, !shows || shows[0] === "r");
-    if (kind.road) art = "<path d='M0 0V-2' stroke='" + c + "' stroke-width='0.4'/>" + art;
     return art + (kind.heads || []).map(function (at, head) {
-      return headArt(kind, at[0] * l, at[1], shows && shows[head], head);
+      return headArt(kind, kind.road ? (head ? 1 : -1) * (l - w) / 2 : at[0] * l, at[1], shows && shows[head], head);
     }).join("");
   }
 
@@ -3674,12 +3754,14 @@ private String mapHtmlTop() {
 
   // What one head shows: r, y or g. Its own switch on is red, whatever it follows. Otherwise it goes red for the
   // train and back to green, the Pennsylvania's through its yellow. A gate is down for r.
+  // The traffic signals go by their own button alone.
   function aspect(item, head) {
-    var kind = KINDS[item.kind], from = source(item.follows && item.follows[head]), road = kind.road || kind.gate;
+    var kind = KINDS[item.kind], from = source(item.follows && item.follows[head]);
+    if (kind.road) return STEPS[item.step || 0].charAt(head);
     if (item.on) return "r";
     if (!from) return "g";
-    // With the master off nothing is watched: the railroad's say stop, and the road is clear.
-    if (!state.master) return road ? "g" : "r";
+    // With the master off nothing is watched: the railroad's say stop, and a gate is up.
+    if (!state.master) return kind.gate ? "g" : "r";
     if (!from.on && from.ago == null) return "g";
     var gone = Date.now() - received, age = from.on ? 0 : from.ago + gone;
     var red = item.red * 1000, yellow = hasYellow(kind) ? item.yellow * 1000 : 0;
@@ -3822,14 +3904,14 @@ private String mapHtmlTop() {
   function openItem(item) {
     setMode("item");
     piece = item;
-    var kind = KINDS[item.kind], heads = (kind.heads || []).length;
+    var kind = KINDS[item.kind], heads = kind.road ? 0 : (kind.heads || []).length;
     item.len = item.len || kind.len;
     item.wid = item.wid || kind.wid;
     $("itemkind").textContent = (item.id ? "" : "New: ") + kind.name;
     $("itemname").value = item.name;
     $("len").value = item.len;
     $("wid").value = item.wid;
-    $("sizenote").textContent = kind.guess && item.len === kind.len && item.wid === kind.wid ? "(an estimate: measure yours)" : "";
+    $("sizenote").textContent = kind.note || (kind.guess && item.len === kind.len && item.wid === kind.wid ? "(an estimate: measure yours)" : "");
     $("itemdelete").hidden = !item.id;
     $("following").hidden = !heads;
     $("second").hidden = heads < 2;
@@ -3850,7 +3932,7 @@ private String mapHtmlTop() {
     $("red").value = item.follows ? item.red : 10;
     $("yellow").value = item.follows ? item.yellow : 10;
     timesShown();
-    hint(item.id ? "Change it, then Save." : "Type its name, then Save. That also makes its virtual switch in Hubitat.");
+    hint(item.id ? "Change it, then Save." : "Type its name, then Save. That also makes its virtual switch in Hubitat" + (kind.road ? ", and a button that changes the lights." : "."));
     draw();
     fit();
     $("itemname").focus();
@@ -4571,7 +4653,7 @@ private String mapHtmlRest() {
   $("kind").onchange = function () { draw(); hint(resting()); fit(); };
   $("itemform").onsubmit = function (event) {
     event.preventDefault();
-    var item = piece, kind = KINDS[item.kind], heads = (kind.heads || []).length, name = $("itemname").value.trim(), save = this.querySelector(".main");
+    var item = piece, kind = KINDS[item.kind], heads = kind.road ? 0 : (kind.heads || []).length, name = $("itemname").value.trim(), save = this.querySelector(".main");
     if (!name) { hint("Give it a name first."); return; }
     var more = (item.id ? "&id=" + item.id : "&kind=" + item.kind) + "&name=" + encodeURIComponent(name) + "&at=" + item.at.join(",") +
       "&turn=" + item.turn + "&len=" + item.len + "&wid=" + item.wid;
@@ -4858,8 +4940,10 @@ private List wantedTiles() {
     wanted << [device: id, template: "attribute", templateExtra: "tile", tall: true, group: "shellys"]
   }
   // Everything added to the layout map, as the hub's own on and off tile (2027-01-01).
-  mapItems().collect { mapItemDevice(it) }.findAll { it }.each { device ->
-    wanted << [device: device.id.toString(), template: "switches", group: "map"]
+  // The traffic signals' button has the hub's Button tile, whose templateExtra is the button's number.
+  mapItems().each { item ->
+    if (mapItemDevice(item)) wanted << [device: mapItemDevice(item).id.toString(), template: "switches", group: "map"]
+    if (mapButton(item)) wanted << [device: mapButton(item).id.toString(), template: "buttons", templateExtra: "1", group: "map"]
   }
   // One colour device on several channels' tracks is still one tile.
   return wanted.unique { tileName(it) }
@@ -5002,7 +5086,7 @@ private Map bareTile(Map tile) {
 private Map virtualDeviceNames() {
   Map names = [:]
   ([masterSwitch()] + trackList().collect { trackSwitch(it) } + sensorList().collect { sensorDevice(it, 1) } +
-   mapItems().collect { mapItemDevice(it) }).findAll { it }.each { names[it.id.toString()] = it.displayName }
+   mapItemDevices()).findAll { it }.each { names[it.id.toString()] = it.displayName }
   return names
 }
 
