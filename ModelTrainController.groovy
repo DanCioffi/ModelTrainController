@@ -1,7 +1,7 @@
 /**
  * Model Train Controller - model train tracks, run from one master switch, with their sensors: 200 of the two in all.
  *
- * Version 2.4.19, also in appVersion() below. The driver has its own number.
+ * Version 2.4.20, also in appVersion() below. The driver has its own number.
  *
  * One app holds every track (2026-12-14, first limited to 12, then 200 with the sensors, 2026-12-15). Each track
  * has a number, from 1 up, and everything belonging to it is saved under that number: the settings t3_name, t3_devices,
@@ -75,7 +75,7 @@ mappings {
 // The owner's numbering, begun at 2.1.5 (2026-12-15), its minor number raised at their word. Shown in the page's title
 // and at its foot, and logged on each save.
 private String appVersion() {
-  return "2.4.19"
+  return "2.4.20"
 }
 
 // --- The page --------------------------------------------------------------------------------------------------
@@ -3580,7 +3580,7 @@ private String mapHtmlTop() {
     single: { name: "Signal bridge, single (6-83173)", box: "Single bridges", short: "Single Signal Bridge", colour: WHITE, len: 4.5, wid: 3.25, span: true, heads: [[0, 0]], type: "two" },
     gateleft: { name: "Crossing gate and signal, left-hand arm (6-62162)", box: "Left gates", short: "Crossing Gate Left", colour: WHITE, len: 3, wid: 3, guess: true, heads: [[0, 0]], gate: -1, over: [6, 4.5, 0, 0] },
     gateright: { name: "Crossing gate and signal, right-hand arm (6-62162)", box: "Right gates", short: "Crossing Gate Right", colour: WHITE, len: 3, wid: 3, guess: true, heads: [[0, 0]], gate: 1, over: [0, 4.5, 6, 0] },
-    traffic: { name: "Traffic signal, MTH (place two for the set)", box: "Traffic signals", short: "Traffic Signal", colour: "#40e0d0", len: 1.5, wid: 1.5, guess: true, road: true, heads: [[0, -3.3]], type: "three", over: [0, 5, 0, 0] },
+    traffic: { name: "Traffic signal, MTH (place two for the set)", box: "Traffic signals", short: "Traffic Signal", colour: "#40e0d0", len: 1.5, wid: 1.5, guess: true, road: true, heads: [[0, -2.5]], type: "two", over: [0, 3.4, 0, 0] },
     gateman: { name: "Automatic Gateman", box: "Gatemen", short: "Gateman", colour: "#22c55e", len: 7, wid: 5.75 },
     point: { name: "Control Point, reed switch", box: "Control Points", short: "Control Point", colour: "#fde047", len: 0.5512, wid: 0.0787, least: 4, round: true },
     motor: { name: "Switch motor", box: "Switch motors", short: "Switch Motor", colour: "#c0c0c0", len: 2.5, wid: 1, guess: true },
@@ -3616,9 +3616,9 @@ private String mapHtmlTop() {
         [1.3, -1.3].forEach(function (far) { lamps.push([ROWS[row][0] * far, ROWS[row][1] * far, row]); });
       });
     } else {
-      var three = kind.type === "three", tall = three ? 4.5 : 3.1;
-      art = "<rect x='" + (x - 0.85) + "' y='" + (y - tall / 2) + "' width='1.7' height='" + tall + "' rx='0.5' fill='#111' stroke='" + kind.colour + "' stroke-width='0.2'/>";
-      lamps = three ? [[0, -1.4, "r"], [0, 0, "y"], [0, 1.4, "g"]] : [[0, -0.72, "g"], [0, 0.72, "r"]];
+      art = "<rect x='" + (x - 0.85) + "' y='" + (y - 1.55) + "' width='1.7' height='3.1' rx='0.5' fill='#111' stroke='" + kind.colour + "' stroke-width='0.2'/>";
+      // A road's has red at the top. The owner's MTH set has two lights, not three (2027-01-02).
+      lamps = [[0, -0.72, kind.road ? "r" : "g"], [0, 0.72, kind.road ? "g" : "r"]];
     }
     return art + lamps.map(function (lamp) {
       var lit = !shows || lamp[2].indexOf(shows) >= 0;
@@ -3672,8 +3672,8 @@ private String mapHtmlTop() {
     return dotOf(id) || null;
   }
 
-  // What one head shows: r, y or g. Its own switch on is red, whatever it follows. Otherwise a railroad signal goes red for
-  // the train and back through yellow to green; a road's goes through yellow on the way to red. A gate is down for r.
+  // What one head shows: r, y or g. Its own switch on is red, whatever it follows. Otherwise it goes red for the
+  // train and back to green, the Pennsylvania's through its yellow. A gate is down for r.
   function aspect(item, head) {
     var kind = KINDS[item.kind], from = source(item.follows && item.follows[head]), road = kind.road || kind.gate;
     if (item.on) return "r";
@@ -3684,11 +3684,10 @@ private String mapHtmlTop() {
     var gone = Date.now() - received, age = from.on ? 0 : from.ago + gone;
     var red = item.red * 1000, yellow = hasYellow(kind) ? item.yellow * 1000 : 0;
     if (age >= red + yellow) return "g";
-    if (road) return from.since != null && from.since + gone < yellow ? "y" : "r";
     return age < red ? "r" : "y";
   }
 
-  function hasYellow(kind) { return kind.type === "round" || kind.type === "three"; }
+  function hasYellow(kind) { return kind.type === "round"; }
   function perInch() { return stage.clientWidth / state.inches; }
 
   // shows is what each head shows, or null for every lamp lit, as while one is being added.
@@ -3843,16 +3842,13 @@ private String mapHtmlTop() {
       var now = item.follows && item.follows[head];
       choices($("from" + head), from, from.some(function (one) { return one[0] === now; }) ? now : "-");
     });
-    // In the order the signal goes through them.
-    var red = $("redlabel"), yellow = $("yellowlabel");
-    red.parentNode.insertBefore(kind.road ? yellow : red, kind.road ? red : yellow);
-    yellow.hidden = !hasYellow(kind);
+    $("yellowlabel").hidden = !hasYellow(kind);
     $("yellow").disabled = !hasYellow(kind);
     $("red").disabled = !heads;
-    $("redsays").textContent = kind.gate ? "Stays down for the train and" : (kind.type === "round" ? "Horizontal" : kind.road ? "then red" : "Red") + " for the train and";
-    $("yellowsays").textContent = kind.road ? "Yellow for" : kind.type === "round" ? "then 45 degrees for" : "then yellow for";
+    $("redsays").textContent = kind.gate ? "Stays down for the train and" : (kind.type === "round" ? "Horizontal" : "Red") + " for the train and";
+    $("yellowsays").textContent = "then 45 degrees for";
     $("red").value = item.follows ? item.red : 10;
-    $("yellow").value = item.follows ? item.yellow : kind.road ? 4 : 10;
+    $("yellow").value = item.follows ? item.yellow : 10;
     timesShown();
     hint(item.id ? "Change it, then Save." : "Type its name, then Save. That also makes its virtual switch in Hubitat.");
     draw();
